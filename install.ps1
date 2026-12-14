@@ -23,6 +23,9 @@ function Ensure-WingetPackage($Id, $CommandName, $Label) {
     }
     Write-Host "Installing $Label via winget..." -ForegroundColor Yellow
     winget install --id $Id --exact --accept-source-agreements --accept-package-agreements
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to install $Label via winget."
+    }
     Refresh-Path
 }
 
@@ -39,22 +42,29 @@ if ((Test-Path ".\pyproject.toml") -and (Test-Path ".\app")) {
     } else {
         Write-Host "[1/5] Cloning TeleFlix into $ProjectDir..."
         git clone $RepoUrl $ProjectDir
+        if ($LASTEXITCODE -ne 0) { throw "git clone failed." }
     }
     Set-Location $ProjectDir
 }
 
-# 2. Ensure Python 3.12+
+# 2. Ensure Python 3.12+ (avoid PowerShell array unwrapping by returning a PSCustomObject)
 function Find-Python312Plus {
-    foreach ($cmd in @("python", "python3", "py")) {
-        $found = Get-Command $cmd -ErrorAction SilentlyContinue
-        if ($found) {
+    foreach ($cmd in @("python3.13", "python3.12", "python", "python3")) {
+        if (Get-Command $cmd -ErrorAction SilentlyContinue) {
             try {
-                if ($cmd -eq "py") {
-                    $ok = & py -3.13 -c "import sys; print(1 if sys.version_info >= (3,12) else 0)" 2>$null
-                    if ($ok -eq "1") { return @("py", "-3.13") }
-                } else {
-                    $ok = & $cmd -c "import sys; print(1 if sys.version_info >= (3,12) else 0)" 2>$null
-                    if ($ok -eq "1") { return @($cmd) }
+                $ok = & $cmd -c "import sys; print(1 if sys.version_info >= (3,12) else 0)" 2>$null
+                if ($LASTEXITCODE -eq 0 -and "$ok".Trim() -eq "1") {
+                    return [PSCustomObject]@{ Exe = $cmd; Prefix = @() }
+                }
+            } catch {}
+        }
+    }
+    if (Get-Command "py" -ErrorAction SilentlyContinue) {
+        foreach ($ver in @("-3.13", "-3.12", "-3")) {
+            try {
+                $ok = & py $ver -c "import sys; print(1 if sys.version_info >= (3,12) else 0)" 2>$null
+                if ($LASTEXITCODE -eq 0 -and "$ok".Trim() -eq "1") {
+                    return [PSCustomObject]@{ Exe = "py"; Prefix = @($ver) }
                 }
             } catch {}
         }
@@ -62,15 +72,16 @@ function Find-Python312Plus {
     return $null
 }
 
-$PyCmd = Find-Python312Plus
-if (-not $PyCmd) {
+$PyInfo = Find-Python312Plus
+if (-not $PyInfo) {
     Ensure-WingetPackage "Python.Python.3.13" "python3.13" "Python 3.13"
-    $PyCmd = Find-Python312Plus
+    $PyInfo = Find-Python312Plus
 }
-if (-not $PyCmd) {
+if (-not $PyInfo) {
     throw "Python 3.12+ could not be located. Restart PowerShell after installing Python 3.13 and re-run."
 }
-Write-Host "[2/5] Python ready: $($PyCmd -join ' ')"
+$PyDesc = if ($PyInfo.Prefix.Count -gt 0) { "$($PyInfo.Exe) $($PyInfo.Prefix -join ' ')" } else { $PyInfo.Exe }
+Write-Host "[2/5] Python ready: $PyDesc"
 
 # 3. Ensure FFmpeg
 Ensure-WingetPackage "Gyan.FFmpeg" "ffmpeg" "FFmpeg"
@@ -80,14 +91,17 @@ Write-Host "[3/5] Setting up virtual environment and installing packages..."
 $VenvDir = Join-Path $ProjectDir ".venv"
 $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
 if (-not (Test-Path $VenvPython)) {
-    if ($PyCmd.Count -gt 1) {
-        & $PyCmd[0] $PyCmd[1] -m venv $VenvDir
+    if ($PyInfo.Prefix.Count -gt 0) {
+        $verArg = $PyInfo.Prefix[0]
+        & $PyInfo.Exe $verArg -m venv $VenvDir
     } else {
-        & $PyCmd[0] -m venv $VenvDir
+        & $PyInfo.Exe -m venv $VenvDir
     }
+    if ($LASTEXITCODE -ne 0) { throw "Failed to create virtual environment." }
 }
 & $VenvPython -m pip install --upgrade pip | Out-Null
 & $VenvPython -m pip install -e $ProjectDir
+if ($LASTEXITCODE -ne 0) { throw "Failed to install TeleFlix Python dependencies." }
 
 $EnvFile = Join-Path $ProjectDir ".env"
 $EnvExample = Join-Path $ProjectDir ".env.example"
