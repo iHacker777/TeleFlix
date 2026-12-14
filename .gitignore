@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.env
+data/
+*.session
+*.session-journal
+.pytest_cache/
+.DS_Store
+Movie Hub.app/
+macos/AppIcon.iconset/
+macos/icon_1024.png

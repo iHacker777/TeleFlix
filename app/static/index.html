@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Movie Hub • Telegram Streaming</title>
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
+</head>
+<body>
+  <!-- Top Navigation -->
+  <header class="navbar" id="navbar">
+    <div class="nav-left">
+      <div class="logo" id="logoHome" title="Movie Hub Home">
+        <span class="logo-mark">M</span>
+        <span class="logo-text">MOVIE HUB</span>
+      </div>
+      <nav id="hubNavLinks" class="nav-links hidden">
+        <button class="nav-link active" data-nav="home" type="button">Home</button>
+        <button class="nav-link" data-nav="watchlist" type="button">My List</button>
+        <select id="sourceFilterSelect" class="nav-select" aria-label="Filter by source channel">
+          <option value="">All Sources</option>
+        </select>
+      </nav>
+    </div>
+
+    <div class="nav-right">
+      <div id="hubSearchWrap" class="search-wrap hidden">
+        <input id="hubSearchInput" class="search-input" type="search" placeholder="Search movies, tags, files..." />
+      </div>
+      <button id="syncBtn" class="btn btn-ghost btn-sm hidden" type="button" title="Check for new videos">↻ Sync</button>
+      <button id="settingsBtn" class="btn btn-ghost btn-sm hidden" type="button" title="Manage channels & sources">⚙ Channels</button>
+      <span id="userBadge" class="user-badge hidden"></span>
+      <button id="logoutBtn" class="btn btn-ghost btn-sm hidden" type="button">Sign Out</button>
+    </div>
+  </header>
+
+  <!-- 1. Telegram Auth View -->
+  <main id="authSection" class="center-screen hidden">
+    <div class="panel auth-card">
+      <div class="eyebrow">PRIVATE STREAMING SERVER</div>
+      <h1>Sign in to Telegram</h1>
+      <p class="muted">
+        Connect your account once. Your session stays persisted locally so you won't be asked for OTP on restart.
+      </p>
+
+      <div id="authAlert" class="alert hidden"></div>
+
+      <form id="startAuthForm" class="stack hidden">
+        <div id="credentialsFields" class="stack">
+          <label class="field">
+            <span>Telegram API ID</span>
+            <input type="number" id="apiIdInput" placeholder="e.g. 12345678" min="1" />
+            <small class="hint">From my.telegram.org/apps (saved locally with restricted permissions)</small>
+          </label>
+          <label class="field">
+            <span>Telegram API Hash</span>
+            <input type="password" id="apiHashInput" placeholder="32-character hex string" autocomplete="off" />
+          </label>
+        </div>
+        <label class="field">
+          <span>Phone Number (International Format)</span>
+          <input type="tel" id="phoneInput" placeholder="+15551234567" required />
+        </label>
+        <button type="submit" class="btn btn-primary btn-lg">Send Verification Code</button>
+      </form>
+
+      <form id="verifyCodeForm" class="stack hidden">
+        <label class="field">
+          <span>Verification Code (OTP)</span>
+          <input type="text" id="otpInput" placeholder="Enter code from Telegram" autocomplete="one-time-code" required />
+        </label>
+        <div class="row-actions">
+          <button type="submit" class="btn btn-primary">Verify Code</button>
+          <button type="button" id="restartAuthBtn" class="btn btn-secondary">Use Another Number</button>
+        </div>
+      </form>
+
+      <form id="verifyPasswordForm" class="stack hidden">
+        <label class="field">
+          <span>Two-Step Verification Password</span>
+          <input type="password" id="passwordInput" placeholder="Enter your 2FA password" required />
+        </label>
+        <button type="submit" class="btn btn-primary btn-lg">Unlock Account</button>
+      </form>
+    </div>
+  </main>
+
+  <!-- 2. One-Time Source Setup Screen (after OTP/2FA) -->
+  <main id="setupSection" class="center-screen hidden">
+    <div class="panel setup-card">
+      <div class="eyebrow">ONE-TIME SETUP</div>
+      <h1>Choose Your Movie Hub Sources</h1>
+      <p class="muted">
+        Select the private Telegram channels, groups, personal chats, or Saved Messages where you store your movies and videos. You can add, remove, or switch these anytime in <strong>Channels</strong> settings.
+      </p>
+
+      <div id="setupAlert" class="alert hidden"></div>
+
+      <div class="picker-toolbar">
+        <input id="setupChatSearch" class="input" type="search" placeholder="Search your channels, groups, chats..." />
+        <div class="filter-pills" id="setupTypeFilters">
+          <button class="pill active" data-type="" type="button">All</button>
+          <button class="pill" data-type="channel" type="button">Channels</button>
+          <button class="pill" data-type="group,supergroup" type="button">Groups</button>
+          <button class="pill" data-type="private" type="button">Private</button>
+          <button class="pill" data-type="saved" type="button">Saved</button>
+        </div>
+      </div>
+
+      <div id="setupChatGrid" class="source-grid"></div>
+
+      <div class="setup-footer">
+        <span id="setupSelectedCount" class="muted">0 sources selected</span>
+        <button id="completeSetupBtn" class="btn btn-primary btn-lg" type="button" disabled>
+          Build My Movie Hub
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <!-- 3. Netflix-Style Movie Hub -->
+  <main id="hubSection" class="hub-main hidden">
+    <!-- Hero Featured Banner -->
+    <section id="heroSection" class="hero hidden">
+      <div id="heroBackdrop" class="hero-backdrop"></div>
+      <div class="hero-scrim"></div>
+      <div class="hero-content">
+        <div class="hero-badges" id="heroBadges"></div>
+        <h1 id="heroTitle" class="hero-title"></h1>
+        <p id="heroMeta" class="hero-meta"></p>
+        <p id="heroCaption" class="hero-caption hidden"></p>
+        <div class="hero-actions">
+          <button id="heroPlayBtn" class="btn btn-play" type="button">▶ Play</button>
+          <button id="heroRestartBtn" class="btn btn-glass hidden" type="button">↺ Start Over</button>
+          <button id="heroVlcBtn" class="btn btn-glass" type="button">Open in VLC</button>
+          <button id="heroWatchlistBtn" class="btn btn-glass" type="button">+ My List</button>
+          <button id="heroInfoBtn" class="btn btn-glass" type="button">More Info</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Rows / Grid Content -->
+    <section class="hub-rows" id="hubRowsContainer"></section>
+
+    <section id="hubGridSection" class="hub-grid-section hidden">
+      <div class="section-header">
+        <h2 id="hubGridTitle">Results</h2>
+        <button id="clearFiltersBtn" class="btn btn-ghost btn-sm" type="button">Clear Filters</button>
+      </div>
+      <div id="hubGrid" class="poster-grid"></div>
+    </section>
+
+    <div id="hubEmptyState" class="empty-hub hidden">
+      <h2>No videos indexed yet</h2>
+      <p class="muted">
+        Your selected channels didn't have videos in the recent scan, or haven't been synced yet.
+      </p>
+      <div class="row-actions" style="justify-content:center;">
+        <button id="scanOlderBtn" class="btn btn-primary" type="button">Scan Older Messages</button>
+        <button id="emptyManageChannelsBtn" class="btn btn-secondary" type="button">Manage Channels</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- Movie Detail & Video Player Modal -->
+  <div id="detailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card detail-modal">
+      <button id="closeDetailBtn" class="modal-close" type="button" aria-label="Close">✕</button>
+
+      <div id="modalPlayerWrap" class="modal-player hidden">
+        <div class="player-stage">
+          <video id="videoPlayer" controls preload="metadata" playsinline crossorigin="anonymous"></video>
+          <div id="playerLoadingOverlay" class="player-loading hidden">
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="playerLoadingText">Loading stream…</span>
+          </div>
+        </div>
+        <div id="hlsControlsBar" class="hls-controls">
+          <label id="audioTrackWrap" class="hls-control-item hidden">
+            <span>Audio</span>
+            <select id="audioTrackSelect" class="nav-select"></select>
+          </label>
+          <label id="subtitleTrackWrap" class="hls-control-item hidden">
+            <span>Subtitles</span>
+            <select id="subtitleTrackSelect" class="nav-select"></select>
+          </label>
+          <span id="hlsStatusText" class="muted small"></span>
+          <button id="fullscreenBtn" class="btn btn-ghost btn-sm fullscreen-btn" type="button" title="Toggle Fullscreen">⛶ Fullscreen</button>
+        </div>
+      </div>
+
+      <div id="modalHeroPreview" class="modal-banner">
+        <img id="modalThumbImg" class="hidden" alt="" />
+        <div class="modal-banner-scrim"></div>
+        <div class="modal-banner-content">
+          <div id="modalBadges" class="hero-badges"></div>
+          <h2 id="modalTitle"></h2>
+        </div>
+      </div>
+
+      <div class="modal-body">
+        <div id="playerWarning" class="alert alert-warning hidden"></div>
+
+        <div class="modal-actions">
+          <button id="modalPlayBtn" class="btn btn-play" type="button">▶ Play in Browser</button>
+          <button id="modalRestartBtn" class="btn btn-secondary hidden" type="button">↺ Start Over</button>
+          <button id="modalHlsBtn" class="btn btn-secondary hidden" type="button">Audio / Subs (HLS)</button>
+          <button id="modalVlcBtn" class="btn btn-secondary" type="button">Open in VLC</button>
+          <a id="modalMxLink" class="btn btn-secondary hidden" href="#">Open in Player / MX</a>
+          <button id="modalWatchlistBtn" class="btn btn-secondary" type="button">+ My List</button>
+          <button id="modalCopyUrlBtn" class="btn btn-ghost" type="button">Copy Stream URL</button>
+          <a id="modalM3uLink" class="btn btn-ghost" href="#">.M3U</a>
+        </div>
+
+        <p id="modalCaption" class="modal-caption hidden"></p>
+
+        <div class="detail-meta-grid" id="modalMetaGrid"></div>
+
+        <div class="stream-url-bar">
+          <span class="muted small">HTTP Stream URL (VLC / MX Player):</span>
+          <code id="modalStreamUrl"></code>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings: Manage Channels Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card settings-modal">
+      <button id="closeSettingsBtn" class="modal-close" type="button" aria-label="Close">✕</button>
+      <div class="settings-header">
+        <div class="eyebrow">MOVIE HUB SETTINGS</div>
+        <h2>Manage Source Channels & Chats</h2>
+        <p class="muted small">
+          Add, remove, or switch channels below. Saving automatically removes unselected sources and syncs newly added ones.
+        </p>
+      </div>
+
+      <div id="settingsAlert" class="alert hidden"></div>
+
+      <div class="picker-toolbar">
+        <input id="settingsChatSearch" class="input" type="search" placeholder="Search channels, groups, chats..." />
+        <div class="filter-pills" id="settingsTypeFilters">
+          <button class="pill active" data-type="" type="button">All</button>
+          <button class="pill" data-type="channel" type="button">Channels</button>
+          <button class="pill" data-type="group,supergroup" type="button">Groups</button>
+          <button class="pill" data-type="private" type="button">Private</button>
+          <button class="pill" data-type="saved" type="button">Saved</button>
+        </div>
+      </div>
+
+      <div id="settingsChatGrid" class="source-grid"></div>
+
+      <div class="tmdb-box">
+        <div class="tmdb-row">
+          <div class="field" style="flex:1;">
+            <span>Optional TMDB API Key (Posters, Backdrops & Descriptions)</span>
+            <input type="password" id="tmdbKeyInput" placeholder="Paste TMDB v3 API key or v4 Read Access Token..." autocomplete="off" />
+          </div>
+          <button id="saveTmdbBtn" class="btn btn-secondary" type="button">Apply Key</button>
+        </div>
+        <p id="previewStatusNote" class="hint" style="margin:6px 0 0 0;"></p>
+      </div>
+
+      <div class="settings-footer">
+        <div class="row-actions">
+          <button id="settingsScanOlderBtn" class="btn btn-ghost btn-sm" type="button">Scan Older Messages</button>
+          <span id="settingsSelectedCount" class="muted small"></span>
+        </div>
+        <div class="row-actions">
+          <button id="cancelSettingsBtn" class="btn btn-secondary" type="button">Cancel</button>
+          <button id="saveSettingsBtn" class="btn btn-primary" type="button">Save & Update Library</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+  <script src="/static/app.js?v=3"></script>
+</body>
+</html>
