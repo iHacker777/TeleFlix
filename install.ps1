@@ -47,14 +47,14 @@ if ((Test-Path ".\pyproject.toml") -and (Test-Path ".\app")) {
     Set-Location $ProjectDir
 }
 
-# 2. Ensure Python 3.12+ (avoid PowerShell array unwrapping by returning a PSCustomObject)
+# 2. Ensure Python 3.12+
 function Find-Python312Plus {
     foreach ($cmd in @("python3.13", "python3.12", "python", "python3")) {
         if (Get-Command $cmd -ErrorAction SilentlyContinue) {
             try {
                 $ok = & $cmd -c "import sys; print(1 if sys.version_info >= (3,12) else 0)" 2>$null
                 if ($LASTEXITCODE -eq 0 -and "$ok".Trim() -eq "1") {
-                    return [PSCustomObject]@{ Exe = $cmd; Prefix = @() }
+                    return [PSCustomObject]@{ Exe = $cmd; VerArg = $null }
                 }
             } catch {}
         }
@@ -64,7 +64,7 @@ function Find-Python312Plus {
             try {
                 $ok = & py $ver -c "import sys; print(1 if sys.version_info >= (3,12) else 0)" 2>$null
                 if ($LASTEXITCODE -eq 0 -and "$ok".Trim() -eq "1") {
-                    return [PSCustomObject]@{ Exe = "py"; Prefix = @($ver) }
+                    return [PSCustomObject]@{ Exe = "py"; VerArg = $ver }
                 }
             } catch {}
         }
@@ -80,7 +80,7 @@ if (-not $PyInfo) {
 if (-not $PyInfo) {
     throw "Python 3.12+ could not be located. Restart PowerShell after installing Python 3.13 and re-run."
 }
-$PyDesc = if ($PyInfo.Prefix.Count -gt 0) { "$($PyInfo.Exe) $($PyInfo.Prefix -join ' ')" } else { $PyInfo.Exe }
+$PyDesc = if ($PyInfo.VerArg) { "$($PyInfo.Exe) $($PyInfo.VerArg)" } else { $PyInfo.Exe }
 Write-Host "[2/5] Python ready: $PyDesc"
 
 # 3. Ensure FFmpeg
@@ -91,9 +91,8 @@ Write-Host "[3/5] Setting up virtual environment and installing packages..."
 $VenvDir = Join-Path $ProjectDir ".venv"
 $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
 if (-not (Test-Path $VenvPython)) {
-    if ($PyInfo.Prefix.Count -gt 0) {
-        $verArg = $PyInfo.Prefix[0]
-        & $PyInfo.Exe $verArg -m venv $VenvDir
+    if ($PyInfo.VerArg) {
+        & $PyInfo.Exe $PyInfo.VerArg -m venv $VenvDir
     } else {
         & $PyInfo.Exe -m venv $VenvDir
     }
