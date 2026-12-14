@@ -88,6 +88,8 @@ if [[ ! -d "${PROJECT_DIR}/.venv" ]]; then
 fi
 "${PROJECT_DIR}/.venv/bin/pip" install --upgrade pip >/dev/null
 "${PROJECT_DIR}/.venv/bin/pip" install -e "${PROJECT_DIR}"
+# Best-effort C-accelerated Telegram decryption for faster streaming
+"${PROJECT_DIR}/.venv/bin/pip" install cryptg >/dev/null 2>&1 || true
 
 if [[ ! -f "${PROJECT_DIR}/.env" && -f "${PROJECT_DIR}/.env.example" ]]; then
   cp "${PROJECT_DIR}/.env.example" "${PROJECT_DIR}/.env"
@@ -103,24 +105,24 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   rm -rf "/Applications/TeleFlix.app"
   cp -R "${PROJECT_DIR}/TeleFlix.app" "/Applications/TeleFlix.app"
 
-  echo "[7/7] Launching TeleFlix (starts http://localhost:8000 automatically)..."
+  echo "[7/7] Launching TeleFlix (starts http://127.0.0.1:8000 automatically)..."
   if [[ "${1:-}" == "--web" ]]; then
     mkdir -p "${PROJECT_DIR}/data"
     nohup "${PROJECT_DIR}/.venv/bin/uvicorn" app.main:app --host 0.0.0.0 --port 8000 >"${PROJECT_DIR}/data/server.log" 2>&1 &
     sleep 2
-    open "http://localhost:8000"
+    open "http://127.0.0.1:8000"
   else
     open "/Applications/TeleFlix.app"
   fi
 
   echo ""
   echo "✅ TeleFlix is installed and running!"
-  echo "   • Web UI: http://localhost:8000"
+  echo "   • Web UI: http://127.0.0.1:8000"
   echo "   • App:    /Applications/TeleFlix.app"
   echo "   • Repo:   ${PROJECT_DIR}"
 else
   echo "[6/6] Starting TeleFlix server on http://0.0.0.0:8000..."
   mkdir -p "${PROJECT_DIR}/data"
   nohup "${PROJECT_DIR}/.venv/bin/uvicorn" app.main:app --host 0.0.0.0 --port 8000 >"${PROJECT_DIR}/data/server.log" 2>&1 &
-  echo "✅ TeleFlix is running at http://localhost:8000 (logs: ${PROJECT_DIR}/data/server.log)"
+  echo "✅ TeleFlix is running at http://127.0.0.1:8000 (logs: ${PROJECT_DIR}/data/server.log)"
 fi

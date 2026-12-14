@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from collections import OrderedDict
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
@@ -17,6 +18,10 @@ logger = logging.getLogger(__name__)
 
 MIN_TELEGRAM_CHUNK = 4096
 MAX_TELEGRAM_CHUNK = 512 * 1024  # 512 KiB
+CACHE_BLOCK_SIZE = 16 * 1024  # 16 KiB aligned block size (divides all choose_request_size values)
+HEADER_TAIL_WINDOW = 2 * 1024 * 1024  # Cache first & last 2 MiB per file for instant probes/seeks
+MAX_EDGE_CACHE_BLOCKS = 4096  # ~64 MiB max LRU cache across files
+READAHEAD_CHUNKS = 6  # Prefetch up to ~3 MiB ahead of consumer
 _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
 
@@ -127,6 +132,63 @@ class TelegramVideoStreamer:
     def __init__(self, settings: Settings, media_library: MediaLibraryService) -> None:
         self.settings = settings
         self.media_library = media_library
+        self._edge_cache: OrderedDict[tuple[int, int, int, int], bytes] = OrderedDict()
+
+    @staticmethod
+    def _is_edge_block(block_start: int, total_size: int) -> bool:
+        if block_start < HEADER_TAIL_WINDOW:
+            return True
+        tail_start = max(0, total_size - HEADER_TAIL_WINDOW)
+        return (block_start + CACHE_BLOCK_SIZE) > tail_start
+
+    def _get_cached_slice(
+        self,
+        chat_id: int,
+        message_id: int,
+        total_size: int,
+        offset: int,
+        remaining: int,
+    ) -> bytes | None:
+        block_idx = offset // CACHE_BLOCK_SIZE
+        key = (chat_id, message_id, total_size, block_idx)
+        block = self._edge_cache.get(key)
+        if block is None:
+            return None
+        self._edge_cache.move_to_end(key)
+        in_block_off = offset - (block_idx * CACHE_BLOCK_SIZE)
+        if in_block_off >= len(block):
+            return None
+        return block[in_block_off : in_block_off + remaining]
+
+    def _cache_chunk_blocks(
+        self,
+        chat_id: int,
+        message_id: int,
+        total_size: int,
+        chunk_start: int,
+        raw_bytes: bytes,
+    ) -> None:
+        pos = chunk_start
+        offset_in_chunk = 0
+        rem = pos % CACHE_BLOCK_SIZE
+        if rem != 0:
+            step = CACHE_BLOCK_SIZE - rem
+            pos += step
+            offset_in_chunk += step
+
+        while offset_in_chunk < len(raw_bytes):
+            block_end = min(len(raw_bytes), offset_in_chunk + CACHE_BLOCK_SIZE)
+            block_len = block_end - offset_in_chunk
+            is_full = block_len == CACHE_BLOCK_SIZE
+            is_eof = (pos + block_len) == total_size
+            if (is_full or is_eof) and self._is_edge_block(pos, total_size):
+                key = (chat_id, message_id, total_size, pos // CACHE_BLOCK_SIZE)
+                self._edge_cache[key] = raw_bytes[offset_in_chunk:block_end]
+                self._edge_cache.move_to_end(key)
+                while len(self._edge_cache) > MAX_EDGE_CACHE_BLOCKS:
+                    self._edge_cache.popitem(last=False)
+            pos += CACHE_BLOCK_SIZE
+            offset_in_chunk += CACHE_BLOCK_SIZE
 
     @staticmethod
     def build_headers(
@@ -174,6 +236,18 @@ class TelegramVideoStreamer:
         refreshes = 0
 
         while remaining > 0:
+            # Serve cached header/tail blocks instantly without hitting Telegram again
+            while remaining > 0:
+                cached = self._get_cached_slice(chat_id, message_id, total_size, current_byte, remaining)
+                if not cached:
+                    break
+                yield cached
+                take = len(cached)
+                remaining -= take
+                current_byte += take
+            if remaining <= 0:
+                break
+
             client = await self.media_library.session_manager.get_authorized_client()
             media = getattr(record_message, "media", None) or record_message
 
@@ -189,12 +263,47 @@ class TelegramVideoStreamer:
                 file_size=total_size,
             )
 
-            try:
-                async for raw_chunk in download_iter:
-                    if not raw_chunk:
-                        continue
+            queue: asyncio.Queue[bytes | BaseException | None] = asyncio.Queue(
+                maxsize=READAHEAD_CHUNKS
+            )
 
-                    chunk_len = len(raw_chunk)
+            async def _produce() -> None:
+                iter_pos = aligned_offset
+                try:
+                    async for raw_chunk in download_iter:
+                        if not raw_chunk:
+                            continue
+                        raw_bytes = bytes(raw_chunk)
+                        self._cache_chunk_blocks(chat_id, message_id, total_size, iter_pos, raw_bytes)
+                        iter_pos += len(raw_bytes)
+                        await queue.put(raw_bytes)
+                    await queue.put(None)
+                except asyncio.CancelledError:
+                    raise
+                except BaseException as exc:
+                    await queue.put(exc)
+                finally:
+                    close_fn = getattr(download_iter, "close", None)
+                    if callable(close_fn):
+                        try:
+                            await close_fn()
+                        except Exception:
+                            pass
+
+            producer_task = asyncio.create_task(_produce())
+
+            try:
+                while True:
+                    item = await queue.get()
+                    if item is None:
+                        # Iterator ended normally; stop even if Telegram returned fewer bytes
+                        remaining = 0
+                        break
+                    if isinstance(item, BaseException):
+                        raise item
+
+                    raw_bytes = item
+                    chunk_len = len(raw_bytes)
                     if skip_bytes >= chunk_len:
                         skip_bytes -= chunk_len
                         continue
@@ -206,16 +315,12 @@ class TelegramVideoStreamer:
                     take = min(available, remaining)
                     slice_end = slice_start + take
 
-                    data = bytes(raw_chunk[slice_start:slice_end])
-                    yield data
+                    yield raw_bytes[slice_start:slice_end]
 
                     remaining -= take
                     current_byte += take
                     if remaining <= 0:
                         break
-                else:
-                    # Iterator ended normally; stop even if Telegram returned fewer bytes
-                    break
             except (errors.FileReferenceExpiredError, errors.FilerefUpgradeNeededError):
                 refreshes += 1
                 if refreshes > max_refreshes:
@@ -246,9 +351,6 @@ class TelegramVideoStreamer:
                 logger.debug("Client disconnected stream chat_id=%s msg_id=%s", chat_id, message_id)
                 raise
             finally:
-                close_fn = getattr(download_iter, "close", None)
-                if callable(close_fn):
-                    try:
-                        await close_fn()
-                    except Exception:
-                        pass
+                if not producer_task.done():
+                    producer_task.cancel()
+                await asyncio.gather(producer_task, return_exceptions=True)

@@ -18,7 +18,7 @@ from app.services.preview_extractor import find_ffmpeg, find_ffprobe
 
 logger = logging.getLogger(__name__)
 
-HLS_SEGMENT_SECONDS = 6
+HLS_SEGMENT_SECONDS = 3
 _TEXT_SUBTITLE_CODECS = frozenset({"subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text"})
 _VTT_CUE_RE = re.compile(
     r"(\d{1,2}:)?(\d{2}):(\d{2})[.,](\d{3})\s*-->\s*(\d{1,2}:)?(\d{2}):(\d{2})[.,](\d{3})([^\n]*)\n([\s\S]*?)(?=\n\n|\Z)"
@@ -129,6 +129,47 @@ class HlsSession:
     last_accessed: float = field(default_factory=time.monotonic)
 
 
+_HW_ENCODER_OPTIONS: dict[str, list[str]] = {
+    "h264_videotoolbox": ["-allow_sw", "1"],
+    "h264_nvenc": ["-preset", "fast"],
+    "h264_qsv": ["-preset", "veryfast"],
+    "h264_amf": ["-quality", "speed"],
+}
+
+
+def _build_video_encode_args(hw_encoder: str | None) -> list[str]:
+    common_tail = [
+        "-pix_fmt",
+        "yuv420p",
+        "-force_key_frames",
+        f"expr:gte(t,n_forced*{HLS_SEGMENT_SECONDS})",
+    ]
+    if hw_encoder and hw_encoder in _HW_ENCODER_OPTIONS:
+        return [
+            "-c:v",
+            hw_encoder,
+            *_HW_ENCODER_OPTIONS[hw_encoder],
+            "-b:v",
+            "6000k",
+            "-maxrate",
+            "8000k",
+            "-bufsize",
+            "12000k",
+            *common_tail,
+        ]
+    return [
+        "-c:v",
+        "libx264",
+        "-preset",
+        "superfast",
+        "-tune",
+        "zerolatency",
+        "-crf",
+        "23",
+        *common_tail,
+    ]
+
+
 class HlsManager:
     """On-demand FFmpeg HLS segmenter with multi-audio & WebVTT subtitle support."""
 
@@ -136,8 +177,74 @@ class HlsManager:
         self.settings = settings
         self.hls_root = settings.cache_dir / "hls"
         self._probe_cache: dict[tuple[int, int], MediaProbeResult] = {}
+        self._probe_inflight: dict[tuple[int, int], asyncio.Task[MediaProbeResult]] = {}
         self._sessions: dict[tuple[int, int, int], HlsSession] = {}
         self._global_lock = asyncio.Lock()
+        self._hw_encoder_lock = asyncio.Lock()
+        self._hw_encoder_checked = False
+        self._detected_hw_encoder: str | None = None
+
+    async def _detect_hw_encoder(self, ffmpeg_bin: str) -> str | None:
+        """Detect and verify the fastest hardware H.264 encoder available on this machine."""
+        if self._hw_encoder_checked:
+            return self._detected_hw_encoder
+
+        async with self._hw_encoder_lock:
+            if self._hw_encoder_checked:
+                return self._detected_hw_encoder
+
+            selected: str | None = None
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    ffmpeg_bin,
+                    "-hide_banner",
+                    "-encoders",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=5.0)
+                encoders_text = stdout.decode("utf-8", errors="ignore")
+
+                if sys.platform == "darwin":
+                    if "h264_videotoolbox" in encoders_text:
+                        selected = "h264_videotoolbox"
+                else:
+                    for candidate in ("h264_nvenc", "h264_qsv", "h264_amf"):
+                        if candidate not in encoders_text:
+                            continue
+                        try:
+                            probe_proc = await asyncio.create_subprocess_exec(
+                                ffmpeg_bin,
+                                "-hide_banner",
+                                "-loglevel",
+                                "error",
+                                "-f",
+                                "lavfi",
+                                "-i",
+                                "color=c=black:s=256x256:d=0.1",
+                                "-frames:v",
+                                "1",
+                                "-c:v",
+                                candidate,
+                                "-f",
+                                "null",
+                                "-",
+                                stdout=asyncio.subprocess.DEVNULL,
+                                stderr=asyncio.subprocess.DEVNULL,
+                            )
+                            await asyncio.wait_for(probe_proc.wait(), timeout=3.0)
+                            if probe_proc.returncode == 0:
+                                selected = candidate
+                                break
+                        except (OSError, asyncio.TimeoutError):
+                            continue
+            except (OSError, asyncio.TimeoutError):
+                selected = None
+
+            self._detected_hw_encoder = selected
+            self._hw_encoder_checked = True
+            logger.info("HLS hardware encoder selected: %s", selected or "libx264 (software)")
+            return selected
 
     @staticmethod
     def _format_track_label(idx: int, lang: str | None, title: str | None, extra: str | None = None) -> str:
@@ -165,116 +272,133 @@ class HlsManager:
         if cached is not None:
             return cached
 
-        ffprobe_bin = find_ffprobe()
-        if not ffprobe_bin:
-            raise RuntimeError("ffprobe is not installed.")
+        inflight = self._probe_inflight.get(key)
+        if inflight is not None:
+            return await asyncio.shield(inflight)
 
-        cmd = [
-            ffprobe_bin,
-            "-v",
-            "quiet",
-            "-print_format",
-            "json",
-            "-show_format",
-            "-show_streams",
-            stream_url,
-        ]
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=25.0)
-        if proc.returncode != 0:
-            err = stderr.decode(errors="ignore").strip()
-            raise RuntimeError(f"ffprobe failed: {err or proc.returncode}")
+        async def _run_probe() -> MediaProbeResult:
+            ffprobe_bin = find_ffprobe()
+            if not ffprobe_bin:
+                raise RuntimeError("ffprobe is not installed.")
 
-        data = json.loads(stdout.decode("utf-8", errors="replace"))
-        fmt = data.get("format") or {}
-        raw_dur = fmt.get("duration")
-        duration = float(raw_dur) if raw_dur else float(fallback_duration or 0.0)
+            cmd = [
+                ffprobe_bin,
+                "-v",
+                "quiet",
+                "-analyzeduration",
+                "2000000",
+                "-probesize",
+                "3000000",
+                "-print_format",
+                "json",
+                "-show_format",
+                "-show_streams",
+                stream_url,
+            ]
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=25.0)
+            if proc.returncode != 0:
+                err = stderr.decode(errors="ignore").strip()
+                raise RuntimeError(f"ffprobe failed: {err or proc.returncode}")
 
-        video_codec: str | None = None
-        video_pix_fmt: str | None = None
-        audio_tracks: list[HlsAudioTrack] = []
-        subtitle_tracks: list[HlsSubtitleTrack] = []
+            data = json.loads(stdout.decode("utf-8", errors="replace"))
+            fmt = data.get("format") or {}
+            raw_dur = fmt.get("duration")
+            duration = float(raw_dur) if raw_dur else float(fallback_duration or 0.0)
 
-        a_idx = 0
-        s_idx = 0
-        for st in data.get("streams") or []:
-            stype = st.get("codec_type")
-            codec = (st.get("codec_name") or "").lower()
-            tags = st.get("tags") or {}
-            lang = tags.get("language") or tags.get("LANGUAGE")
-            title = tags.get("title") or tags.get("TITLE")
-            stream_index = int(st.get("index", 0))
+            video_codec: str | None = None
+            video_pix_fmt: str | None = None
+            audio_tracks: list[HlsAudioTrack] = []
+            subtitle_tracks: list[HlsSubtitleTrack] = []
 
-            if stype == "video" and video_codec is None:
-                # Skip attached cover-art MJPEG/PNG streams
-                disp = st.get("disposition") or {}
-                if disp.get("attached_pic"):
-                    continue
-                video_codec = codec or None
-                video_pix_fmt = st.get("pix_fmt")
-                if duration <= 0 and tags.get("DURATION"):
-                    # Parse HH:MM:SS.micros if container duration was missing
-                    parts = str(tags["DURATION"]).split(":")
-                    if len(parts) == 3:
-                        try:
-                            duration = int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
-                        except ValueError:
-                            pass
-            elif stype == "audio":
-                channels = st.get("channels")
-                ch_label = f"{channels}ch" if channels else None
-                audio_tracks.append(
-                    HlsAudioTrack(
-                        index=a_idx,
-                        stream_index=stream_index,
-                        codec=codec or "unknown",
-                        language=lang,
-                        title=title,
-                        channels=int(channels) if channels else None,
-                        label=self._format_track_label(
-                            a_idx, lang, title, f"{codec.upper()} {ch_label or ''}".strip()
-                        ),
+            a_idx = 0
+            s_idx = 0
+            for st in data.get("streams") or []:
+                stype = st.get("codec_type")
+                codec = (st.get("codec_name") or "").lower()
+                tags = st.get("tags") or {}
+                lang = tags.get("language") or tags.get("LANGUAGE")
+                title = tags.get("title") or tags.get("TITLE")
+                stream_index = int(st.get("index", 0))
+
+                if stype == "video" and video_codec is None:
+                    # Skip attached cover-art MJPEG/PNG streams
+                    disp = st.get("disposition") or {}
+                    if disp.get("attached_pic"):
+                        continue
+                    video_codec = codec or None
+                    video_pix_fmt = st.get("pix_fmt")
+                    if duration <= 0 and tags.get("DURATION"):
+                        # Parse HH:MM:SS.micros if container duration was missing
+                        parts = str(tags["DURATION"]).split(":")
+                        if len(parts) == 3:
+                            try:
+                                duration = int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
+                            except ValueError:
+                                pass
+                elif stype == "audio":
+                    channels = st.get("channels")
+                    ch_label = f"{channels}ch" if channels else None
+                    audio_tracks.append(
+                        HlsAudioTrack(
+                            index=a_idx,
+                            stream_index=stream_index,
+                            codec=codec or "unknown",
+                            language=lang,
+                            title=title,
+                            channels=int(channels) if channels else None,
+                            label=self._format_track_label(
+                                a_idx, lang, title, f"{codec.upper()} {ch_label or ''}".strip()
+                            ),
+                        )
                     )
-                )
-                a_idx += 1
-            elif stype == "subtitle":
-                is_text = codec in _TEXT_SUBTITLE_CODECS
-                subtitle_tracks.append(
-                    HlsSubtitleTrack(
-                        index=s_idx,
-                        stream_index=stream_index,
-                        codec=codec or "unknown",
-                        language=lang,
-                        title=title,
-                        is_text=is_text,
-                        label=self._format_track_label(
-                            s_idx,
-                            lang,
-                            title,
-                            None if is_text else f"{codec.upper()} (VLC only)",
-                        ),
+                    a_idx += 1
+                elif stype == "subtitle":
+                    is_text = codec in _TEXT_SUBTITLE_CODECS
+                    subtitle_tracks.append(
+                        HlsSubtitleTrack(
+                            index=s_idx,
+                            stream_index=stream_index,
+                            codec=codec or "unknown",
+                            language=lang,
+                            title=title,
+                            is_text=is_text,
+                            label=self._format_track_label(
+                                s_idx,
+                                lang,
+                                title,
+                                None if is_text else f"{codec.upper()} (VLC only)",
+                            ),
+                        )
                     )
-                )
-                s_idx += 1
+                    s_idx += 1
 
-        if duration <= 0:
-            duration = float(fallback_duration or 3600.0)
+            if duration <= 0:
+                duration = float(fallback_duration or 3600.0)
 
-        res = MediaProbeResult(
-            chat_id=chat_id,
-            message_id=message_id,
-            duration_seconds=duration,
-            video_codec=video_codec,
-            video_pix_fmt=video_pix_fmt,
-            audio_tracks=audio_tracks,
-            subtitle_tracks=subtitle_tracks,
-        )
-        self._probe_cache[key] = res
-        return res
+            res = MediaProbeResult(
+                chat_id=chat_id,
+                message_id=message_id,
+                duration_seconds=duration,
+                video_codec=video_codec,
+                video_pix_fmt=video_pix_fmt,
+                audio_tracks=audio_tracks,
+                subtitle_tracks=subtitle_tracks,
+            )
+            self._probe_cache[key] = res
+            return res
+
+        task = asyncio.create_task(_run_probe())
+        self._probe_inflight[key] = task
+        try:
+            return await asyncio.shield(task)
+        finally:
+            if self._probe_inflight.get(key) is task and task.done():
+                self._probe_inflight.pop(key, None)
 
     def to_tracks_response(self, probe: MediaProbeResult, token_suffix: str = "") -> HlsTracksResponse:
         return HlsTracksResponse(
@@ -465,6 +589,10 @@ class HlsManager:
             "-loglevel",
             "error",
             "-y",
+            "-analyzeduration",
+            "2000000",
+            "-probesize",
+            "3000000",
         ]
         if start_sec > 0:
             cmd.extend(["-ss", f"{start_sec:.3f}"])
@@ -476,42 +604,14 @@ class HlsManager:
             clamped_audio = min(max(0, session.audio_idx), len(session.probe.audio_tracks) - 1)
             cmd.extend(["-map", f"0:a:{clamped_audio}"])
 
+        hw_encoder: str | None = None
+        if not can_copy_h264 and not use_software_x264:
+            hw_encoder = await self._detect_hw_encoder(ffmpeg_bin)
+
         if can_copy_h264 and not use_software_x264:
             cmd.extend(["-c:v", "copy"])
-        elif sys.platform == "darwin" and not use_software_x264:
-            cmd.extend(
-                [
-                    "-c:v",
-                    "h264_videotoolbox",
-                    "-allow_sw",
-                    "1",
-                    "-b:v",
-                    "6000k",
-                    "-maxrate",
-                    "8000k",
-                    "-bufsize",
-                    "12000k",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-force_key_frames",
-                    f"expr:gte(t,n_forced*{HLS_SEGMENT_SECONDS})",
-                ]
-            )
         else:
-            cmd.extend(
-                [
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "veryfast",
-                    "-crf",
-                    "22",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-force_key_frames",
-                    f"expr:gte(t,n_forced*{HLS_SEGMENT_SECONDS})",
-                ]
-            )
+            cmd.extend(_build_video_encode_args(hw_encoder))
 
         if session.probe.audio_tracks:
             cmd.extend(["-c:a", "aac", "-ac", "2", "-b:a", "192k"])

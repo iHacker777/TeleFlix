@@ -12,7 +12,12 @@ from telethon.tl import types
 from app.config import Settings
 from app.main import create_app
 from app.models import AuthState, AuthStatusResponse, HlsAudioTrack, HlsSubtitleTrack, UserSummary
-from app.services.hls_manager import HlsManager, MediaProbeResult, extract_vtt_segment
+from app.services.hls_manager import (
+    HlsManager,
+    MediaProbeResult,
+    _build_video_encode_args,
+    extract_vtt_segment,
+)
 from app.services.preview_extractor import find_ffmpeg, find_ffprobe
 
 
@@ -205,3 +210,18 @@ async def test_hls_real_ffmpeg_probe_segment_and_subtitles(tmp_path: Path) -> No
 
     await manager.cleanup_all()
     assert not (tmp_path / "data/cache/hls").exists()
+
+
+def test_build_video_encode_args_covers_hw_and_sw_variants() -> None:
+    nvenc = _build_video_encode_args("h264_nvenc")
+    assert "h264_nvenc" in nvenc
+    qsv = _build_video_encode_args("h264_qsv")
+    assert "h264_qsv" in qsv
+    amf = _build_video_encode_args("h264_amf")
+    assert "h264_amf" in amf
+    vt = _build_video_encode_args("h264_videotoolbox")
+    assert "h264_videotoolbox" in vt
+    sw = _build_video_encode_args(None)
+    assert "libx264" in sw
+    assert "superfast" in sw
+    assert "zerolatency" in sw

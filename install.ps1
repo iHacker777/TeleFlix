@@ -102,6 +102,13 @@ if (-not (Test-Path $VenvPython)) {
 & $VenvPython -m pip install -e $ProjectDir
 if ($LASTEXITCODE -ne 0) { throw "Failed to install TeleFlix Python dependencies." }
 
+# Best-effort C-accelerated Telegram decryption (uses prebuilt wheel when available)
+$PrevErrPref = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+& $VenvPython -m pip install --only-binary :all: cryptg 2>$null | Out-Null
+$ErrorActionPreference = $PrevErrPref
+$global:LASTEXITCODE = 0
+
 $EnvFile = Join-Path $ProjectDir ".env"
 $EnvExample = Join-Path $ProjectDir ".env.example"
 if ((-not (Test-Path $EnvFile)) -and (Test-Path $EnvExample)) {
@@ -112,14 +119,14 @@ if ((-not (Test-Path $EnvFile)) -and (Test-Path $EnvExample)) {
 }
 
 # 5. Start server and open browser
-Write-Host "[5/5] Starting TeleFlix at http://localhost:8000..."
+Write-Host "[5/5] Starting TeleFlix at http://127.0.0.1:8000..."
 $DataDir = Join-Path $ProjectDir "data"
 if (-not (Test-Path $DataDir)) { New-Item -ItemType Directory -Path $DataDir | Out-Null }
 $UvicornExe = Join-Path $VenvDir "Scripts\uvicorn.exe"
 Start-Process -FilePath $UvicornExe -ArgumentList "app.main:app", "--host", "0.0.0.0", "--port", "8000" -WorkingDirectory $ProjectDir -WindowStyle Minimized
 Start-Sleep -Seconds 2
-Start-Process "http://localhost:8000"
+Start-Process "http://127.0.0.1:8000"
 
 Write-Host ""
-Write-Host "TeleFlix is running at http://localhost:8000" -ForegroundColor Green
+Write-Host "TeleFlix is running at http://127.0.0.1:8000" -ForegroundColor Green
 Write-Host "Next time, double-click 'Start TeleFlix.bat' in $ProjectDir"

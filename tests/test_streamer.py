@@ -150,3 +150,25 @@ async def test_stream_early_close_cleans_up_iterator() -> None:
     assert len(first) > 0
     await gen.aclose()
     assert client.iterators[0].closed is True
+
+
+@pytest.mark.asyncio
+async def test_stream_header_tail_cache_avoids_duplicate_telegram_reads() -> None:
+    payload = bytes((i % 251 for i in range(120_000)))
+    client = FakeTelethonClient(payload)
+    library = FakeMediaLibrary(client, len(payload))
+    streamer = TelegramVideoStreamer(Settings(stream_chunk_size=65536), library)  # type: ignore[arg-type]
+
+    probe_range = parse_range_header("bytes=0-32767", len(payload))
+    first_pass = bytearray()
+    async for chunk in streamer.stream_range(1, 5, probe_range):
+        first_pass.extend(chunk)
+    assert bytes(first_pass) == payload[:32768]
+    assert len(client.calls) == 1
+
+    # Second read inside cached header window must not hit Telethon again
+    second_pass = bytearray()
+    async for chunk in streamer.stream_range(1, 5, parse_range_header("bytes=100-16383", len(payload))):
+        second_pass.extend(chunk)
+    assert bytes(second_pass) == payload[100:16384]
+    assert len(client.calls) == 1

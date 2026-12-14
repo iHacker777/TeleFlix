@@ -20,6 +20,7 @@ const state = {
   hlsTracks: null,
   hlsAudioIdx: 0,
   hlsTriedFallback: false,
+  hlsProbePromises: new Map(),
   pendingResumeSeconds: 0,
   subtitleTrackObj: null,
   subtitlePollTimer: null,
@@ -801,6 +802,8 @@ function openDetailModal(item, autoPlay = false, startOver = false) {
   modal.classList.remove("hidden");
   if (autoPlay) {
     startBrowserPlayback(item, false, startOver);
+  } else {
+    prefetchHlsTracks(item);
   }
 }
 
@@ -1003,6 +1006,26 @@ async function saveTrackPreferences(item, prefs) {
   }
 }
 
+function fetchHlsTracksCached(item) {
+  const key = `${item.chat_id}:${item.message_id}`;
+  const existing = state.hlsProbePromises.get(key);
+  if (existing) return existing;
+
+  const tokenParam = new URL(fullStreamUrl(item.stream_url)).search;
+  const req = apiFetch(`/api/hls/${item.chat_id}/${item.message_id}/tracks${tokenParam}`).catch(
+    (err) => {
+      state.hlsProbePromises.delete(key);
+      throw err;
+    }
+  );
+  state.hlsProbePromises.set(key, req);
+  return req;
+}
+
+function prefetchHlsTracks(item) {
+  fetchHlsTracksCached(item).catch(() => {});
+}
+
 async function startHlsPlayback(item, resumeSeconds) {
   const statusText = el("hlsStatusText");
   const warning = el("playerWarning");
@@ -1015,7 +1038,7 @@ async function startHlsPlayback(item, resumeSeconds) {
 
   const tokenParam = new URL(fullStreamUrl(item.stream_url)).search;
   try {
-    const tracks = await apiFetch(`/api/hls/${item.chat_id}/${item.message_id}/tracks${tokenParam}`);
+    const tracks = await fetchHlsTracksCached(item);
     state.hlsPlayingItem = item;
     state.hlsTracks = tracks;
     const maxAudioIdx = Math.max(0, tracks.audio_tracks.length - 1);
