@@ -146,7 +146,7 @@ class FakeHubTelegramClient:
 
 
 def _make_hub_app(tmp_path: Path):
-    settings = Settings(data_dir=tmp_path / "data")
+    settings = Settings(_env_file=None, data_dir=tmp_path / "data")
     app = create_app(settings)
     fake_client = FakeHubTelegramClient()
 
