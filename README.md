@@ -19,6 +19,18 @@ A production-minded Python 3.12+ personal media center and streaming server buil
 
 ## Quick Start
 
+### Option A: One-Click Install (macOS)
+
+Run this single command in Terminal to clone, install Python/FFmpeg dependencies, build `TeleFlix.app`, and add it to `/Applications`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/runnerjack007/TeleFlix/main/install.sh | bash
+```
+
+Or if you downloaded/cloned the repo, simply double-click **`Install TeleFlix.command`** in Finder.
+
+### Option B: Manual Setup
+
 1. **Create a virtual environment & install dependencies** (Python 3.12+):
    ```bash
    python3.13 -m venv .venv
@@ -30,15 +42,15 @@ A production-minded Python 3.12+ personal media center and streaming server buil
    ```bash
    cp .env.example .env
    ```
-   You can configure `TG_API_ID` and `TG_API_HASH` in `.env` (obtained from https://my.telegram.org/apps) or enter them directly in the Web UI on first launch.
+   You can configure `TG_API_ID`, `TG_API_HASH`, and `TMDB_API_KEY` in `.env`, or enter them directly in the UI.
 
-3. **Run the server**:
+3. **Run the server (or launch `TeleFlix.app`)**:
    ```bash
    uvicorn app.main:app --host 0.0.0.0 --port 8000
    ```
 
-4. **Open the Web UI**:
-   Visit `http://localhost:8000` in your browser, sign in with your Telegram account, select a chat/channel, and click **Play** or **Copy Stream URL** for VLC / MX Player.
+4. **Open TeleFlix**:
+   Launch **`TeleFlix.app`** from Applications (or visit `http://localhost:8000`), sign in with your Telegram account, select your channels/chats, and stream!
 
 ## Running Tests
 
