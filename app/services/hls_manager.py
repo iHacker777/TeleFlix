@@ -6,6 +6,7 @@ import logging
 import math
 import re
 import shutil
+import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -477,7 +478,7 @@ class HlsManager:
 
         if can_copy_h264 and not use_software_x264:
             cmd.extend(["-c:v", "copy"])
-        elif not use_software_x264:
+        elif sys.platform == "darwin" and not use_software_x264:
             cmd.extend(
                 [
                     "-c:v",

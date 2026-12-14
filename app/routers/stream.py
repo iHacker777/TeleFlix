@@ -28,6 +28,18 @@ def _find_vlc_executable_or_app() -> tuple[str, list[str]] | None:
                 return ("open", ["-a", str(candidate)])
         return None
 
+    if sys.platform == "win32":
+        vlc_bin = shutil.which("vlc")
+        if vlc_bin:
+            return (vlc_bin, [])
+        for candidate in (
+            Path("C:/Program Files/VideoLAN/VLC/vlc.exe"),
+            Path("C:/Program Files (x86)/VideoLAN/VLC/vlc.exe"),
+        ):
+            if candidate.exists():
+                return (str(candidate), [])
+        return None
+
     vlc_bin = shutil.which("vlc")
     if vlc_bin:
         return (vlc_bin, [])

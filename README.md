@@ -24,7 +24,7 @@ A Netflix-style personal media center and streaming server built with **Python 3
 
 ## Before You Install
 
-1. **macOS:** Apple Silicon or Intel Mac (macOS 13+).
+1. **Operating System:** macOS 13+ (Apple Silicon or Intel) **or** Windows 10 / 11 (with PowerShell & `winget`).
 2. **Telegram API Credentials:** Free from **[my.telegram.org/apps](https://my.telegram.org/apps)** (*API ID* and *API Hash*).
 3. *(Optional)* **TMDB API Key:** Free from **[themoviedb.org/settings/api](https://www.themoviedb.org/settings/api)** for official movie posters, backdrops, ratings, and genre rows.
 4. *(Optional)* **[VLC Media Player](https://www.videolan.org/vlc/):** Only needed if you want to use the **Open in VLC** button (for Blu-ray PGS image subtitles or direct playback).
@@ -98,6 +98,51 @@ Then open `http://localhost:8000`.
 
 ---
 
+## Installation (Windows 10 / 11)
+
+### Option 1: One-Line PowerShell Install (Recommended)
+
+Open **PowerShell** (Start → type `PowerShell`) and run:
+
+```powershell
+irm https://raw.githubusercontent.com/runnerjack007/TeleFlix/main/install.ps1 | iex
+```
+
+**What this does automatically:**
+1. Installs **Git**, **Python 3.13**, and **FFmpeg** via `winget` (if missing).
+2. Clones `TeleFlix` into `%USERPROFILE%\TeleFlix`.
+3. Creates `.venv`, installs all Python dependencies, and initializes `.env`.
+4. Starts TeleFlix and opens `http://localhost:8000` in your browser.
+
+> **Next time you want to launch TeleFlix on Windows:** Simply double-click **`Start TeleFlix.bat`** inside `%USERPROFILE%\TeleFlix` (you can also right-click it → *Create shortcut* on your Desktop).
+
+---
+
+### Option 2: Manual Setup on Windows
+
+```powershell
+# 1. Install Git, Python 3.13, and FFmpeg (restart PowerShell afterward if newly installed)
+winget install Git.Git Python.Python.3.13 Gyan.FFmpeg
+
+# 2. Clone the repository
+git clone https://github.com/runnerjack007/TeleFlix.git $HOME\TeleFlix
+cd $HOME\TeleFlix
+
+# 3. Create virtual environment and install TeleFlix
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install --upgrade pip
+.venv\Scripts\python.exe -m pip install -e .
+
+# 4. Create environment config
+copy .env.example .env
+
+# 5. Start TeleFlix
+.venv\Scripts\uvicorn.exe app.main:app --host 0.0.0.0 --port 8000
+```
+Then open `http://localhost:8000` in your browser (or double-click **`Start TeleFlix.bat`**).
+
+---
+
 ## First-Time Setup Guide
 
 1. **Sign in to Telegram:**
@@ -113,9 +158,11 @@ Then open `http://localhost:8000`.
 
 ## Using TeleFlix on Your iPhone / Android (Same Wi-Fi)
 
-1. Keep **`TeleFlix.app`** (or `uvicorn`) running on your Mac.
-2. Inside **`TeleFlix.app`**, press **`Cmd + L`** (*View → Show Mobile LAN URL*) to copy your Mac's local IP address (e.g., `http://192.168.1.6:8000`).
-3. Open that URL in Safari (iPhone) or Chrome (Android) on the same Wi-Fi network:
+1. Keep **`TeleFlix.app`** (Mac) or **`Start TeleFlix.bat`** / `uvicorn` (Windows) running.
+2. Find your computer's local IP address:
+   - **Mac (`TeleFlix.app`):** Press **`Cmd + L`** (*View → Show Mobile LAN URL*).
+   - **Windows:** Run `ipconfig` in PowerShell/CMD and look for **IPv4 Address** (e.g., `192.168.1.6`).
+3. Open `http://<YOUR-PC-IP>:8000` in Safari (iPhone) or Chrome (Android) on the same Wi-Fi network:
    - Play directly in the mobile browser, or tap **Open in VLC** / **Open in Player / MX**.
 
 ---
@@ -124,11 +171,14 @@ Then open `http://localhost:8000`.
 
 Your Telegram session, watch progress, and `.env` are kept inside `data/` and `.env` (both git-ignored), so updating preserves everything:
 
-```bash
-cd ~/TeleFlix
-git pull
-./install.sh
-```
+- **macOS:**
+  ```bash
+  cd ~/TeleFlix && git pull && ./install.sh
+  ```
+- **Windows (PowerShell):**
+  ```powershell
+  cd $HOME\TeleFlix; git pull; .\install.ps1
+  ```
 
 ---
 
@@ -138,9 +188,11 @@ git pull
   Click **Install**, wait for it to finish, then re-run the install command.
 - **macOS says `"TeleFlix.app" cannot be opened` / developer cannot be verified:**
   Right-click `/Applications/TeleFlix.app` → **Open** → **Open** (only needed once).
-- **Phone cannot reach `http://<MAC-IP>:8000`:**
-  Make sure both devices are on the same Wi-Fi and check **System Settings → Network → Firewall** on your Mac to allow incoming connections for Python/`uvicorn`.
-- **Logs:**
+- **Windows PowerShell says running scripts is disabled (`ExecutionPolicy`):**
+  Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` in PowerShell, or double-click **`Start TeleFlix.bat`**.
+- **Phone cannot reach `http://<YOUR-PC-IP>:8000`:**
+  Make sure both devices are on the same Wi-Fi and allow Python/`uvicorn` through **macOS Firewall** (*System Settings → Network → Firewall*) or **Windows Defender Firewall** (Private network).
+- **Logs (macOS):**
   Server logs are saved at `~/TeleFlix/data/server.log`.
 
 ---

@@ -1,0 +1,112 @@
+$ErrorActionPreference = "Stop"
+
+$RepoUrl = if ($env:TELEFLIX_REPO_URL) { $env:TELEFLIX_REPO_URL } else { "https://github.com/runnerjack007/TeleFlix.git" }
+$DefaultDir = if ($env:TELEFLIX_DIR) { $env:TELEFLIX_DIR } else { Join-Path $HOME "TeleFlix" }
+
+Write-Host "========================================" -ForegroundColor Red
+Write-Host "  TeleFlix One-Click Installer (Windows)" -ForegroundColor Red
+Write-Host "========================================" -ForegroundColor Red
+
+function Refresh-Path {
+    $machine = [System.Environment]::GetEnvironmentVariable("Path", "Machine")
+    $user = [System.Environment]::GetEnvironmentVariable("Path", "User")
+    $env:Path = "$machine;$user"
+}
+
+function Ensure-WingetPackage($Id, $CommandName, $Label) {
+    if (Get-Command $CommandName -ErrorAction SilentlyContinue) {
+        Write-Host "$Label ready." -ForegroundColor Green
+        return
+    }
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+        throw "$Label is missing and winget was not found. Please install $Label manually and re-run."
+    }
+    Write-Host "Installing $Label via winget..." -ForegroundColor Yellow
+    winget install --id $Id --exact --accept-source-agreements --accept-package-agreements
+    Refresh-Path
+}
+
+# 1. Determine project directory
+if ((Test-Path ".\pyproject.toml") -and (Test-Path ".\app")) {
+    $ProjectDir = (Get-Location).Path
+    Write-Host "[1/5] Using existing repository: $ProjectDir"
+} else {
+    Ensure-WingetPackage "Git.Git" "git" "Git"
+    $ProjectDir = $DefaultDir
+    if (Test-Path (Join-Path $ProjectDir ".git")) {
+        Write-Host "[1/5] Updating existing TeleFlix checkout in $ProjectDir..."
+        git -C $ProjectDir pull --ff-only
+    } else {
+        Write-Host "[1/5] Cloning TeleFlix into $ProjectDir..."
+        git clone $RepoUrl $ProjectDir
+    }
+    Set-Location $ProjectDir
+}
+
+# 2. Ensure Python 3.12+
+function Find-Python312Plus {
+    foreach ($cmd in @("python", "python3", "py")) {
+        $found = Get-Command $cmd -ErrorAction SilentlyContinue
+        if ($found) {
+            try {
+                if ($cmd -eq "py") {
+                    $ok = & py -3.13 -c "import sys; print(1 if sys.version_info >= (3,12) else 0)" 2>$null
+                    if ($ok -eq "1") { return @("py", "-3.13") }
+                } else {
+                    $ok = & $cmd -c "import sys; print(1 if sys.version_info >= (3,12) else 0)" 2>$null
+                    if ($ok -eq "1") { return @($cmd) }
+                }
+            } catch {}
+        }
+    }
+    return $null
+}
+
+$PyCmd = Find-Python312Plus
+if (-not $PyCmd) {
+    Ensure-WingetPackage "Python.Python.3.13" "python3.13" "Python 3.13"
+    $PyCmd = Find-Python312Plus
+}
+if (-not $PyCmd) {
+    throw "Python 3.12+ could not be located. Restart PowerShell after installing Python 3.13 and re-run."
+}
+Write-Host "[2/5] Python ready: $($PyCmd -join ' ')"
+
+# 3. Ensure FFmpeg
+Ensure-WingetPackage "Gyan.FFmpeg" "ffmpeg" "FFmpeg"
+
+# 4. Create venv, install TeleFlix, and prepare .env
+Write-Host "[3/5] Setting up virtual environment and installing packages..."
+$VenvDir = Join-Path $ProjectDir ".venv"
+$VenvPython = Join-Path $VenvDir "Scripts\python.exe"
+if (-not (Test-Path $VenvPython)) {
+    if ($PyCmd.Count -gt 1) {
+        & $PyCmd[0] $PyCmd[1] -m venv $VenvDir
+    } else {
+        & $PyCmd[0] -m venv $VenvDir
+    }
+}
+& $VenvPython -m pip install --upgrade pip | Out-Null
+& $VenvPython -m pip install -e $ProjectDir
+
+$EnvFile = Join-Path $ProjectDir ".env"
+$EnvExample = Join-Path $ProjectDir ".env.example"
+if ((-not (Test-Path $EnvFile)) -and (Test-Path $EnvExample)) {
+    Copy-Item $EnvExample $EnvFile
+    Write-Host "[4/5] Created .env from .env.example."
+} else {
+    Write-Host "[4/5] .env ready."
+}
+
+# 5. Start server and open browser
+Write-Host "[5/5] Starting TeleFlix at http://localhost:8000..."
+$DataDir = Join-Path $ProjectDir "data"
+if (-not (Test-Path $DataDir)) { New-Item -ItemType Directory -Path $DataDir | Out-Null }
+$UvicornExe = Join-Path $VenvDir "Scripts\uvicorn.exe"
+Start-Process -FilePath $UvicornExe -ArgumentList "app.main:app", "--host", "0.0.0.0", "--port", "8000" -WorkingDirectory $ProjectDir -WindowStyle Minimized
+Start-Sleep -Seconds 2
+Start-Process "http://localhost:8000"
+
+Write-Host ""
+Write-Host "TeleFlix is running at http://localhost:8000" -ForegroundColor Green
+Write-Host "Next time, double-click 'Start TeleFlix.bat' in $ProjectDir"
