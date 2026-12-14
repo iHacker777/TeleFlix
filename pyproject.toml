@@ -1,7 +1,7 @@
 [project]
-name = "telegram-video-streamer"
+name = "teleflix"
 version = "0.1.0"
-description = "Production-minded Telegram Video Streaming Server using Telethon and FastAPI"
+description = "TeleFlix — Telegram Video Streaming Server using Telethon and FastAPI"
 requires-python = ">=3.12"
 dependencies = [
     "telethon>=1.36.0",

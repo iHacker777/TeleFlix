@@ -15,7 +15,7 @@ def _utc_now_iso() -> str:
 
 
 class HubStore:
-    """SQLite persistence layer for Movie Hub selected sources, catalog metadata, and watch progress."""
+    """SQLite persistence layer for TeleFlix selected sources, catalog metadata, and watch progress."""
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path

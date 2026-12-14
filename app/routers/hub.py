@@ -21,13 +21,13 @@ router = APIRouter(prefix="/api/hub", tags=["hub"])
 
 @router.get("/state", response_model=HubStateResponse)
 async def get_hub_state(request: Request) -> HubStateResponse:
-    """Return Movie Hub setup status and configured source channels."""
+    """Return TeleFlix setup status and configured source channels."""
     return await request.app.state.hub_sync.get_state()
 
 
 @router.post("/setup", response_model=HubSyncResponse)
 async def complete_hub_setup(payload: HubSourcesUpdateRequest, request: Request) -> HubSyncResponse:
-    """Complete one-time Movie Hub source selection and sync initial metadata."""
+    """Complete one-time TeleFlix source selection and sync initial metadata."""
     return await request.app.state.hub_sync.configure_sources(
         payload.source_ids,
         require_non_empty=True,
@@ -36,7 +36,7 @@ async def complete_hub_setup(payload: HubSourcesUpdateRequest, request: Request)
 
 @router.put("/sources", response_model=HubSyncResponse)
 async def update_hub_sources(payload: HubSourcesUpdateRequest, request: Request) -> HubSyncResponse:
-    """Add, remove, or switch Movie Hub source channels and automatically update the library."""
+    """Add, remove, or switch TeleFlix source channels and automatically update the library."""
     return await request.app.state.hub_sync.configure_sources(
         payload.source_ids,
         require_non_empty=False,
@@ -48,7 +48,7 @@ async def sync_hub_library(
     request: Request,
     load_older: bool = Query(default=False),
 ) -> HubSyncResponse:
-    """Sync new (or older) video messages from configured Movie Hub channels."""
+    """Sync new (or older) video messages from configured TeleFlix channels."""
     return await request.app.state.hub_sync.sync_all(load_older=load_older)
 
 
@@ -60,7 +60,7 @@ async def get_hub_library(
     quality: str | None = Query(default=None, max_length=20),
     watchlist_only: bool = Query(default=False),
 ) -> HubLibraryResponse:
-    """Return Netflix-style Movie Hub rows, hero item, and filtered catalog."""
+    """Return Netflix-style TeleFlix rows, hero item, and filtered catalog."""
     return await request.app.state.hub_sync.get_library(
         chat_id=chat_id,
         search=search,
@@ -71,7 +71,7 @@ async def get_hub_library(
 
 @router.put("/settings", response_model=HubStateResponse)
 async def update_hub_settings(payload: HubSettingsRequest, request: Request) -> HubStateResponse:
-    """Save optional TMDB API key and enrich existing Movie Hub catalog."""
+    """Save optional TMDB API key and enrich existing TeleFlix catalog."""
     hub_store = request.app.state.hub_store
     hub_sync = request.app.state.hub_sync
     clean_key = payload.tmdb_api_key.strip() if payload.tmdb_api_key else None
@@ -159,7 +159,7 @@ async def save_watch_progress(
         duration_seconds=payload.duration_seconds,
     )
     if not updated:
-        raise MediaNotFoundError("Media item not found in Movie Hub catalog.", status_code=404)
+        raise MediaNotFoundError("Media item not found in TeleFlix catalog.", status_code=404)
     return {"ok": True}
 
 
@@ -177,7 +177,7 @@ async def toggle_watchlist(
         in_watchlist=payload.in_watchlist,
     )
     if not updated:
-        raise MediaNotFoundError("Media item not found in Movie Hub catalog.", status_code=404)
+        raise MediaNotFoundError("Media item not found in TeleFlix catalog.", status_code=404)
     return {"ok": True, "in_watchlist": payload.in_watchlist}
 
 
@@ -196,5 +196,5 @@ async def save_track_preferences(
         subtitle_idx=payload.subtitle_idx,
     )
     if not updated:
-        raise MediaNotFoundError("Media item not found in Movie Hub catalog.", status_code=404)
+        raise MediaNotFoundError("Media item not found in TeleFlix catalog.", status_code=404)
     return {"ok": True}

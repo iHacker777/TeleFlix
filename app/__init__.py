@@ -1,1 +1,1 @@
-"""Telegram Video Streaming Server package."""
+"""TeleFlix — Telegram Video Streaming Server package."""

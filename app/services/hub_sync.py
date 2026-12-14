@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 
 class HubSyncService:
-    """Synchronizes selected Telegram channels/chats into the local SQLite Movie Hub catalog."""
+    """Synchronizes selected Telegram channels/chats into the local SQLite TeleFlix catalog."""
 
     def __init__(
         self,
@@ -296,10 +296,10 @@ class HubSyncService:
         )
 
     async def configure_sources(self, source_ids: list[int], *, require_non_empty: bool = False) -> HubSyncResponse:
-        """Update selected Movie Hub channels/chats and immediately sync the library."""
+        """Update selected TeleFlix channels/chats and immediately sync the library."""
         unique_ids = list(dict.fromkeys(int(cid) for cid in source_ids))
         if require_non_empty and not unique_ids:
-            raise MediaNotFoundError("Select at least one channel or chat for your Movie Hub.", status_code=400)
+            raise MediaNotFoundError("Select at least one channel or chat for TeleFlix.", status_code=400)
 
         client = await self.session_manager.get_authorized_client()
         await self.ensure_live_listener()
@@ -387,7 +387,7 @@ class HubSyncService:
         return upserted
 
     async def enrich_pending_tmdb(self, limit: int = 50) -> int:
-        """Enrich un-checked Movie Hub items with TMDB posters, backdrops, ratings, and genres."""
+        """Enrich un-checked TeleFlix items with TMDB posters, backdrops, ratings, and genres."""
         api_key = self.get_effective_tmdb_key()
         if not api_key:
             return 0
@@ -437,7 +437,7 @@ class HubSyncService:
         return enriched
 
     async def sync_all(self, *, load_older: bool = False) -> HubSyncResponse:
-        """Incrementally sync all configured Movie Hub channels/chats."""
+        """Incrementally sync all configured TeleFlix channels/chats."""
         async with self._sync_lock:
             self._syncing = True
             try:
@@ -469,7 +469,7 @@ class HubSyncService:
         quality: str | None = None,
         watchlist_only: bool = False,
     ) -> HubLibraryResponse:
-        """Build Netflix-style Movie Hub payload from the local SQLite catalog."""
+        """Build Netflix-style TeleFlix payload from the local SQLite catalog."""
         await self.ensure_live_listener()
         if self.get_effective_tmdb_key():
             await self.enrich_pending_tmdb()

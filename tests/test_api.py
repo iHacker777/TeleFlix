@@ -174,7 +174,7 @@ async def test_chats_media_pagination_and_thumbnail_caching(tmp_path: Path) -> N
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         index_resp = await client.get("/")
         assert index_resp.status_code == 200
-        assert "MOVIE HUB" in index_resp.text
+        assert "TELEFLIX" in index_resp.text
 
         health = await client.get("/api/health")
         assert health.status_code == 200

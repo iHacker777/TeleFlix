@@ -24,7 +24,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    """Create and configure the FastAPI Telegram Video Streaming application."""
+    """Create and configure the FastAPI TeleFlix application."""
     cfg = settings or Settings()
 
     logging.basicConfig(

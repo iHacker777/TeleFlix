@@ -45,9 +45,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About Movie Hub", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "About TeleFlix", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit Movie Hub", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit TeleFlix", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
 
         // Edit Menu (enables Cmd+C / Cmd+V / Cmd+A inside web inputs)
@@ -92,20 +92,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             backing: .buffered,
             defer: false
         )
-        window.title = "Movie Hub"
+        window.title = "TeleFlix"
         window.backgroundColor = NSColor(red: 0.043, green: 0.043, blue: 0.059, alpha: 1.0)
         window.titlebarAppearsTransparent = true
         window.minSize = NSSize(width: 460, height: 560)
         window.collectionBehavior = [.fullScreenPrimary]
         window.delegate = self
         window.center()
-        window.setFrameAutosaveName("MovieHubMainWindow")
+        window.setFrameAutosaveName("TeleFlixMainWindow")
 
         let config = WKWebViewConfiguration()
         config.allowsAirPlayForMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.isElementFullscreenEnabled = true
-        config.userContentController.add(self, name: "movieHub")
+        config.userContentController.add(self, name: "teleFlix")
 
         webView = WKWebView(frame: contentRect, configuration: config)
         webView.navigationDelegate = self
@@ -117,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         container.autoresizingMask = [.width, .height]
         container.addSubview(webView)
 
-        statusOverlay = NSTextField(labelWithString: "Starting Movie Hub server…")
+        statusOverlay = NSTextField(labelWithString: "Starting TeleFlix server…")
         statusOverlay.textColor = .secondaryLabelColor
         statusOverlay.font = .systemFont(ofSize: 15, weight: .medium)
         statusOverlay.alignment = .center

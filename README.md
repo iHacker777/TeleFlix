@@ -1,6 +1,6 @@
-# Telegram Video Streaming Server
+# TeleFlix
 
-A production-minded Python 3.12+ web application built with **Telethon**, **FastAPI**, **Uvicorn**, and **Pydantic** that lets you browse and stream video files from your private Telegram chats, groups, Saved Messages, and private channels via **HTTP Range requests**—without downloading entire files to disk.
+A production-minded Python 3.12+ personal media center and streaming server built with **Telethon**, **FastAPI**, **Uvicorn**, **FFmpeg**, and **Pydantic** that lets you browse and stream videos from your private Telegram channels, groups, Saved Messages, and DMs via **HTTP Range requests** and **on-demand HLS**—without downloading entire files to disk.
 
 ## Key Features
 

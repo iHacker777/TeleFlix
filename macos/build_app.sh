@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_NAME="Movie Hub"
+APP_NAME="TeleFlix"
 APP_BUNDLE="${ROOT_DIR}/${APP_NAME}.app"
 CONTENTS_DIR="${APP_BUNDLE}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
@@ -15,7 +15,7 @@ echo "Building ${APP_NAME}.app for ${ROOT_DIR}..."
 rm -rf "${APP_BUNDLE}" "${ICONSET_DIR}" "${BASE_PNG}"
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}" "${ICONSET_DIR}"
 
-MODULE_CACHE="/tmp/moviehub_swift_cache"
+MODULE_CACHE="/tmp/teleflix_swift_cache"
 mkdir -p "${MODULE_CACHE}"
 
 # 1. Generate 1024x1024 icon and .icns iconset
@@ -59,15 +59,15 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleExecutable</key>
-    <string>MovieHub</string>
+    <string>TeleFlix</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.local.moviehub.telegram</string>
+    <string>com.local.teleflix.telegram</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Movie Hub</string>
+    <string>TeleFlix</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -95,7 +95,7 @@ swiftc \
   -module-cache-path "${MODULE_CACHE}" \
   -framework AppKit \
   -framework WebKit \
-  -o "${MACOS_DIR}/MovieHub" \
+  -o "${MACOS_DIR}/TeleFlix" \
   "${ROOT_DIR}/macos/MovieHubApp.swift"
 
 # 4. Ad-hoc codesign so macOS launches cleanly locally

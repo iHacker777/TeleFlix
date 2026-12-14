@@ -18,7 +18,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "Telegram Video Streaming Server"
+    app_name: str = "TeleFlix"
     host: str = "0.0.0.0"
     port: int = 8000
     debug: bool = False

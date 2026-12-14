@@ -47,7 +47,7 @@ class TelegramSessionManager:
             str(self.settings.session_path),
             api_id,
             api_hash,
-            device_model="Telegram Video Streamer",
+            device_model="TeleFlix",
             system_version="Python 3.12+",
             app_version="0.1.0",
             connection_retries=5,

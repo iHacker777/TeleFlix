@@ -12,5 +12,6 @@ data/
 .pytest_cache/
 .DS_Store
 Movie Hub.app/
+TeleFlix.app/
 macos/AppIcon.iconset/
 macos/icon_1024.png

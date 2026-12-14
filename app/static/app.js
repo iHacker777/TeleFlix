@@ -363,7 +363,7 @@ async function openSettingsModal() {
   }
 }
 
-/* ---------- Netflix Movie Hub Rendering ---------- */
+/* ---------- Netflix TeleFlix Rendering ---------- */
 
 async function loadHubLibrary() {
   showView("hub");
@@ -1218,13 +1218,13 @@ el("completeSetupBtn").addEventListener("click", async () => {
       method: "POST",
       body: JSON.stringify({ source_ids: Array.from(state.setupSelectedIds) }),
     });
-    showToast(`Movie Hub ready! Indexed ${res.total_items} video(s).`);
+    showToast(`TeleFlix ready! Indexed ${res.total_items} video(s).`);
     await loadHubLibrary();
   } catch (err) {
     setAlert("setupAlert", err.message);
   } finally {
     btn.disabled = state.setupSelectedIds.size === 0;
-    btn.textContent = "Build My Movie Hub";
+    btn.textContent = "Build My TeleFlix";
   }
 });
 
@@ -1380,8 +1380,8 @@ async function closeDetailModal() {
     await document.exitFullscreen().catch(() => {});
   }
   const wrap = el("modalPlayerWrap");
-  if (wrap.classList.contains("app-fullscreen") && window.webkit?.messageHandlers?.movieHub) {
-    window.webkit.messageHandlers.movieHub.postMessage({ action: "exitFullscreen" });
+  if (wrap.classList.contains("app-fullscreen") && window.webkit?.messageHandlers?.teleFlix) {
+    window.webkit.messageHandlers.teleFlix.postMessage({ action: "exitFullscreen" });
     wrap.classList.remove("app-fullscreen");
   }
   const video = el("videoPlayer");
@@ -1414,11 +1414,11 @@ el("fullscreenBtn").addEventListener("click", async () => {
   const wrap = el("modalPlayerWrap");
   const video = el("videoPlayer");
 
-  // Native Movie Hub.app bridge
-  if (window.webkit?.messageHandlers?.movieHub) {
+  // Native TeleFlix.app bridge
+  if (window.webkit?.messageHandlers?.teleFlix) {
     const nextFs = !wrap.classList.contains("app-fullscreen");
     wrap.classList.toggle("app-fullscreen", nextFs);
-    window.webkit.messageHandlers.movieHub.postMessage({ action: "toggleFullscreen" });
+    window.webkit.messageHandlers.teleFlix.postMessage({ action: "toggleFullscreen" });
     updateFullscreenLabel();
     return;
   }

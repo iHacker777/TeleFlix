@@ -41,8 +41,8 @@ NSColor(white: 0.0, alpha: 0.16).setStroke()
 bgPath.lineWidth = 10
 bgPath.stroke()
 
-// Bold white 'M' emblem
-let text = "M" as NSString
+// Bold white 'T' emblem
+let text = "T" as NSString
 let font = NSFont.systemFont(ofSize: 600, weight: .black)
 let shadow = NSShadow()
 shadow.shadowColor = NSColor(white: 0.0, alpha: 0.45)

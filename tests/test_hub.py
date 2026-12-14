@@ -22,7 +22,7 @@ class FakeHubTelegramClient:
 
         self.channel = types.Channel(
             id=200,
-            title="Movie Hub",
+            title="TeleFlix",
             photo=types.ChatPhotoEmpty(),
             date=datetime(2026, 1, 1, tzinfo=timezone.utc),
             access_hash=111,
@@ -201,7 +201,7 @@ async def test_hub_setup_switch_channels_progress_and_watchlist(
         bad_setup = await client.post("/api/hub/setup", json={"source_ids": []})
         assert bad_setup.status_code == 400
 
-        # Complete setup with Movie Hub channel
+        # Complete setup with TeleFlix channel
         setup = await client.post("/api/hub/setup", json={"source_ids": [-1000000000200]})
         assert setup.status_code == 200
         assert setup.json()["total_items"] == 2
@@ -242,12 +242,12 @@ async def test_hub_setup_switch_channels_progress_and_watchlist(
         assert l2["continue_watching"][0]["selected_subtitle_idx"] == -1
         assert len(l2["watchlist"]) == 1
 
-        # Settings update: add Anime Vault (-300) alongside Movie Hub
+        # Settings update: add Anime Vault (-300) alongside TeleFlix
         add_src = await client.put("/api/hub/sources", json={"source_ids": [-1000000000200, -300]})
         assert add_src.status_code == 200
         assert add_src.json()["total_items"] == 3
 
-        # Settings update: switch exclusively to Anime Vault (removes Movie Hub items automatically)
+        # Settings update: switch exclusively to Anime Vault (removes TeleFlix items automatically)
         switch_src = await client.put("/api/hub/sources", json={"source_ids": [-300]})
         assert switch_src.status_code == 200
         assert switch_src.json()["total_items"] == 1
