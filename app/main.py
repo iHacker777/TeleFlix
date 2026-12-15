@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings
 from app.routers import auth, chats, health, hls, hub, stream
+from app.services.bot_search import BotSearchService
 from app.services.cache import MediaMetadataCache, ThumbnailCache
 from app.services.hls_manager import HlsManager
 from app.services.hub_store import HubStore
@@ -54,6 +55,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         metadata_cache=metadata_cache,
         thumbnail_cache=thumbnail_cache,
     )
+    bot_search = BotSearchService(
+        session_manager=session_manager,
+        hub_store=hub_store,
+        hub_sync=hub_sync,
+    )
     streamer = TelegramVideoStreamer(settings=cfg, media_library=media_library)
 
     @asynccontextmanager
@@ -82,6 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.preview_extractor = preview_extractor
     app.state.hls_manager = hls_manager
     app.state.hub_sync = hub_sync
+    app.state.bot_search = bot_search
     app.state.media_library = media_library
     app.state.streamer = streamer
 

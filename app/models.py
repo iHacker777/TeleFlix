@@ -245,3 +245,71 @@ class HlsTracksResponse(BaseModel):
     hls_master_url: str
     audio_tracks: list[HlsAudioTrack] = Field(default_factory=list)
     subtitle_tracks: list[HlsSubtitleTrack] = Field(default_factory=list)
+
+
+class BotButtonKind(StrEnum):
+    CALLBACK = "callback"
+    START_LINK = "start_link"
+    URL = "url"
+    COMMAND = "command"
+
+
+class BotButtonOption(BaseModel):
+    row: int = 0
+    col: int = 0
+    text: str
+    kind: BotButtonKind
+    url: str | None = None
+    command: str | None = None
+
+
+class BotSearchMessage(BaseModel):
+    chat_id: int
+    message_id: int
+    text: str
+    buttons: list[BotButtonOption] = Field(default_factory=list)
+
+
+class BotDialogSummary(BaseModel):
+    id: int
+    title: str
+    username: str | None = None
+    kind: str
+
+
+class BotSearchConfigResponse(BaseModel):
+    bot_peer: str | None = None
+    bot_title: str | None = None
+    target_chat_id: int | None = None
+    target_chat_title: str | None = None
+
+
+class BotSearchConfigRequest(BaseModel):
+    bot_peer: str | None = None
+    target_chat_id: int | None = None
+
+
+class BotSearchRequest(BaseModel):
+    query: str = Field(..., min_length=1, max_length=200)
+    bot_peer: str | None = None
+    target_chat_id: int | None = None
+
+
+class BotClickRequest(BaseModel):
+    chat_id: int
+    message_id: int
+    row: int = Field(default=0, ge=0)
+    col: int = Field(default=0, ge=0)
+    kind: BotButtonKind = BotButtonKind.CALLBACK
+    url: str | None = None
+    command: str | None = None
+    target_chat_id: int | None = None
+
+
+class BotSearchActionResponse(BaseModel):
+    status: str
+    callback_notice: str | None = None
+    message: BotSearchMessage | None = None
+    saved_items: list[HubMediaItem] = Field(default_factory=list)
+    target_chat_id: int | None = None
+    target_chat_title: str | None = None

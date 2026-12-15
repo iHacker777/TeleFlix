@@ -12,7 +12,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="apple-touch-icon" sizes="192x192" href="/static/icon-192.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=6" />
+  <link rel="stylesheet" href="/static/styles.css?v=7" />
 </head>
 <body>
   <!-- Top Navigation -->
@@ -35,6 +35,7 @@
       <div id="hubSearchWrap" class="search-wrap hidden">
         <input id="hubSearchInput" class="search-input" type="search" placeholder="Search movies, tags, files..." />
       </div>
+      <button id="botSearchOpenBtn" class="btn btn-primary btn-sm hidden" type="button" title="Search Telegram Bot & auto-add movies">🔍 Find Movie</button>
       <button id="syncBtn" class="btn btn-ghost btn-sm hidden" type="button" title="Check for new videos">↻ Sync</button>
       <button id="settingsBtn" class="btn btn-ghost btn-sm hidden" type="button" title="Manage channels & sources">⚙ Channels</button>
       <span id="userBadge" class="user-badge hidden"></span>
@@ -294,6 +295,24 @@
         </p>
       </div>
 
+      <div class="tmdb-box">
+        <div class="bot-config-grid">
+          <label class="field">
+            <span>Search Movie Bot (pick or type @username)</span>
+            <select id="botPickerSelect" class="input"></select>
+            <input type="text" id="botPeerInput" placeholder="e.g. @MovieSearchBot" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span>Auto-Save Found Movies To</span>
+            <select id="botTargetChannelSelect" class="input"></select>
+          </label>
+        </div>
+        <div class="row-actions" style="margin-top:8px;justify-content:space-between;">
+          <span class="hint">Movies selected from bot results are automatically copied into your chosen TeleFlix channel.</span>
+          <button id="saveBotConfigBtn" class="btn btn-secondary" type="button">Save Bot Setup</button>
+        </div>
+      </div>
+
       <div class="settings-footer">
         <div class="row-actions">
           <button id="settingsScanOlderBtn" class="btn btn-ghost btn-sm" type="button">Scan Older Messages</button>
@@ -307,9 +326,50 @@
     </div>
   </div>
 
+  <!-- Telegram Bot Movie Search Modal -->
+  <div id="botSearchModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card settings-modal">
+      <button id="closeBotSearchBtn" class="modal-close" type="button" aria-label="Close">✕</button>
+      <div class="settings-header">
+        <div class="eyebrow">TELEGRAM BOT SEARCH</div>
+        <h2>Find &amp; Add Movie to TeleFlix</h2>
+        <p class="muted small" id="botModalSubtitle">
+          Search a Telegram bot and click any movie option — TeleFlix forwards it straight into your chosen channel.
+        </p>
+      </div>
+
+      <div id="botSearchAlert" class="alert hidden"></div>
+
+      <div class="tmdb-box">
+        <div class="bot-config-grid">
+          <label class="field">
+            <span>Bot / Group</span>
+            <select id="botModalPickerSelect" class="input"></select>
+            <input type="text" id="botModalPeerInput" placeholder="Or type @bot_username" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span>Save Movie To Channel</span>
+            <select id="botModalTargetSelect" class="input"></select>
+          </label>
+        </div>
+      </div>
+
+      <form id="botSearchForm" class="tmdb-row">
+        <input id="botQueryInput" class="input" type="search" placeholder="Type movie or series name (e.g. Leo 2023)..." required style="flex:1;" />
+        <button id="botSearchSubmitBtn" class="btn btn-primary" type="submit">🔍 Search Bot</button>
+      </form>
+
+      <div id="botResultsArea" class="bot-results hidden">
+        <div id="botReplyText" class="bot-reply-box hidden"></div>
+        <div id="botButtonsGrid" class="bot-buttons-grid"></div>
+        <div id="botSavedList" class="bot-saved-list hidden"></div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
-  <script src="/static/app.js?v=6"></script>
+  <script src="/static/app.js?v=7"></script>
 </body>
 </html>

@@ -22,6 +22,8 @@ const state = {
   hlsTriedFallback: false,
   hlsProbePromises: new Map(),
   pendingResumeSeconds: 0,
+  botList: null,
+  botConfig: null,
   subtitleTrackObj: null,
   subtitlePollTimer: null,
   addedCueKeys: new Set(),
@@ -213,6 +215,7 @@ function showView(viewName) {
   const isHub = viewName === "hub";
   el("hubNavLinks").classList.toggle("hidden", !isHub);
   el("hubSearchWrap").classList.toggle("hidden", !isHub);
+  el("botSearchOpenBtn").classList.toggle("hidden", !isHub);
   el("syncBtn").classList.toggle("hidden", !isHub);
   el("settingsBtn").classList.toggle("hidden", !isHub);
 }
@@ -372,6 +375,7 @@ async function openSettingsModal() {
       apiFetch("/api/network-info").catch(() => null),
     ]);
     state.hubState = hubState;
+    loadBotSetupUI().catch(() => {});
     const tmdbStatus = hubState.tmdb_configured ? "TMDB active" : "TMDB not set";
     const ffmpegStatus = hubState.ffmpeg_available
       ? "ffmpeg frame extraction active"
@@ -1548,6 +1552,246 @@ el("detailModal").addEventListener("click", (e) => {
 });
 el("settingsModal").addEventListener("click", (e) => {
   if (e.target === el("settingsModal")) el("settingsModal").classList.add("hidden");
+});
+
+/* ---------- Telegram Bot Search & Auto-Save ---------- */
+
+function populateBotSelects(bots, sources, cfg) {
+  for (const selId of ["botPickerSelect", "botModalPickerSelect"]) {
+    const sel = el(selId);
+    sel.innerHTML = `<option value="">-- Select a Telegram bot --</option>`;
+    for (const b of bots) {
+      const opt = document.createElement("option");
+      const val = b.username ? `@${b.username}` : String(b.id);
+      opt.value = val;
+      opt.textContent = b.username ? `${b.title} (@${b.username})` : `${b.title} (${b.kind})`;
+      sel.appendChild(opt);
+    }
+    if (cfg?.bot_peer) {
+      sel.value = cfg.bot_peer;
+    }
+  }
+
+  for (const inputId of ["botPeerInput", "botModalPeerInput"]) {
+    el(inputId).value = cfg?.bot_peer || "";
+  }
+
+  for (const targetSelId of ["botTargetChannelSelect", "botModalTargetSelect"]) {
+    const sel = el(targetSelId);
+    sel.innerHTML = "";
+    if (!sources.length) {
+      const emptyOpt = document.createElement("option");
+      emptyOpt.value = "";
+      emptyOpt.textContent = "No channels configured yet";
+      sel.appendChild(emptyOpt);
+      continue;
+    }
+    for (const s of sources) {
+      const opt = document.createElement("option");
+      opt.value = String(s.chat_id);
+      opt.textContent = s.title;
+      sel.appendChild(opt);
+    }
+    if (cfg?.target_chat_id) {
+      sel.value = String(cfg.target_chat_id);
+    }
+  }
+}
+
+async function loadBotSetupUI(forceRefreshBots = false) {
+  const [bots, cfg] = await Promise.all([
+    !state.botList || forceRefreshBots ? apiFetch("/api/hub/bots") : Promise.resolve(state.botList),
+    apiFetch("/api/hub/bot-config"),
+  ]);
+  state.botList = bots;
+  state.botConfig = cfg;
+  const sources = state.library?.sources || state.hubState?.sources || [];
+  populateBotSelects(bots, sources, cfg);
+}
+
+for (const [selId, inputId] of [
+  ["botPickerSelect", "botPeerInput"],
+  ["botModalPickerSelect", "botModalPeerInput"],
+]) {
+  el(selId).addEventListener("change", () => {
+    if (el(selId).value) {
+      el(inputId).value = el(selId).value;
+    }
+  });
+}
+
+el("saveBotConfigBtn").addEventListener("click", async () => {
+  const btn = el("saveBotConfigBtn");
+  setAlert("settingsAlert", "");
+  setButtonLoading(btn, true, "Saving…");
+  try {
+    const peer = el("botPeerInput").value.trim() || null;
+    const rawTarget = el("botTargetChannelSelect").value;
+    const targetId = rawTarget ? Number(rawTarget) : null;
+    const cfg = await apiFetch("/api/hub/bot-config", {
+      method: "PUT",
+      body: JSON.stringify({ bot_peer: peer, target_chat_id: targetId }),
+    });
+    state.botConfig = cfg;
+    populateBotSelects(state.botList || [], state.library?.sources || state.hubState?.sources || [], cfg);
+    showToast("Bot search preferences saved!");
+  } catch (err) {
+    setAlert("settingsAlert", err.message);
+  } finally {
+    setButtonLoading(btn, false);
+  }
+});
+
+function renderBotActionResult(res) {
+  const area = el("botResultsArea");
+  const replyBox = el("botReplyText");
+  const buttonsGrid = el("botButtonsGrid");
+  const savedList = el("botSavedList");
+
+  area.classList.remove("hidden");
+  buttonsGrid.innerHTML = "";
+  savedList.innerHTML = "";
+  savedList.classList.add("hidden");
+
+  if (res.callback_notice) {
+    showToast(res.callback_notice);
+  }
+
+  if (res.status === "saved" && Array.isArray(res.saved_items) && res.saved_items.length > 0) {
+    replyBox.classList.add("hidden");
+    savedList.classList.remove("hidden");
+    const targetLabel = res.target_chat_title || "your channel";
+
+    for (const item of res.saved_items) {
+      const card = document.createElement("div");
+      card.className = "bot-saved-card";
+      const info = document.createElement("div");
+      const titleEl = document.createElement("strong");
+      titleEl.textContent = item.clean_title || item.file_name;
+      const metaEl = document.createElement("div");
+      metaEl.className = "muted small";
+      metaEl.textContent = `Saved to ${targetLabel} • ${formatBytes(item.file_size)}`;
+      info.append(titleEl, metaEl);
+
+      const playNowBtn = document.createElement("button");
+      playNowBtn.type = "button";
+      playNowBtn.className = "btn btn-play btn-sm";
+      playNowBtn.textContent = "▶ Play Now";
+      playNowBtn.onclick = () => {
+        el("botSearchModal").classList.add("hidden");
+        openDetailModal(item, true, false);
+      };
+
+      card.append(info, playNowBtn);
+      savedList.appendChild(card);
+    }
+    showToast(`Added ${res.saved_items.length} movie(s) to ${targetLabel}!`);
+    loadHubLibrary().catch(() => {});
+    return;
+  }
+
+  if (res.message) {
+    replyBox.textContent = res.message.text || "";
+    replyBox.classList.toggle("hidden", !res.message.text);
+
+    for (const opt of res.message.buttons || []) {
+      if (opt.kind === "url" && opt.url) {
+        const link = document.createElement("a");
+        link.className = "btn btn-secondary bot-option-btn";
+        link.href = opt.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = `${opt.text} ↗`;
+        buttonsGrid.appendChild(link);
+        continue;
+      }
+
+      const optBtn = document.createElement("button");
+      optBtn.type = "button";
+      optBtn.className = "btn btn-secondary bot-option-btn";
+      optBtn.textContent = opt.text;
+      optBtn.onclick = async () => {
+        setAlert("botSearchAlert", "");
+        setButtonLoading(optBtn, true, "Waiting for bot…");
+        try {
+          const rawTarget = el("botModalTargetSelect").value;
+          const targetId = rawTarget ? Number(rawTarget) : null;
+          const nextRes = await apiFetch("/api/hub/bot-click", {
+            method: "POST",
+            body: JSON.stringify({
+              chat_id: res.message.chat_id,
+              message_id: res.message.message_id,
+              row: opt.row,
+              col: opt.col,
+              kind: opt.kind,
+              url: opt.url,
+              command: opt.command,
+              target_chat_id: targetId,
+            }),
+          });
+          renderBotActionResult(nextRes);
+        } catch (err) {
+          setAlert("botSearchAlert", err.message);
+        } finally {
+          setButtonLoading(optBtn, false);
+        }
+      };
+      buttonsGrid.appendChild(optBtn);
+    }
+    return;
+  }
+
+  replyBox.classList.add("hidden");
+  setAlert("botSearchAlert", res.callback_notice || "Bot did not reply in time. Please try again.");
+}
+
+el("botSearchOpenBtn").addEventListener("click", async () => {
+  setAlert("botSearchAlert", "");
+  el("botResultsArea").classList.add("hidden");
+  el("botSearchModal").classList.remove("hidden");
+  try {
+    await loadBotSetupUI();
+  } catch (err) {
+    setAlert("botSearchAlert", err.message);
+  }
+  el("botQueryInput").focus();
+});
+
+el("closeBotSearchBtn").addEventListener("click", () => el("botSearchModal").classList.add("hidden"));
+el("botSearchModal").addEventListener("click", (e) => {
+  if (e.target === el("botSearchModal")) el("botSearchModal").classList.add("hidden");
+});
+
+el("botSearchForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  setAlert("botSearchAlert", "");
+  const btn = el("botSearchSubmitBtn");
+  const query = el("botQueryInput").value.trim();
+  const botPeer = el("botModalPeerInput").value.trim() || null;
+  const rawTarget = el("botModalTargetSelect").value;
+  const targetId = rawTarget ? Number(rawTarget) : null;
+  if (!query) return;
+
+  setButtonLoading(btn, true, "Searching bot…");
+  try {
+    // Persist latest bot/target choice automatically for next time
+    if (botPeer || targetId) {
+      const savedCfg = await apiFetch("/api/hub/bot-config", {
+        method: "PUT",
+        body: JSON.stringify({ bot_peer: botPeer, target_chat_id: targetId }),
+      });
+      state.botConfig = savedCfg;
+    }
+    const res = await apiFetch("/api/hub/bot-search", {
+      method: "POST",
+      body: JSON.stringify({ query, bot_peer: botPeer, target_chat_id: targetId }),
+    });
+    renderBotActionResult(res);
+  } catch (err) {
+    setAlert("botSearchAlert", err.message);
+  } finally {
+    setButtonLoading(btn, false);
+  }
 });
 
 el("videoPlayer").addEventListener("waiting", () => setPlayerLoading(true, "Buffering…"));

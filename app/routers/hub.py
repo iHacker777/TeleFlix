@@ -5,6 +5,12 @@ from urllib.parse import quote
 from fastapi import APIRouter, Query, Request, Response
 
 from app.models import (
+    BotClickRequest,
+    BotDialogSummary,
+    BotSearchActionResponse,
+    BotSearchConfigRequest,
+    BotSearchConfigResponse,
+    BotSearchRequest,
     HubLibraryResponse,
     HubSettingsRequest,
     HubSourcesUpdateRequest,
@@ -163,6 +169,58 @@ async def save_watch_progress(
     return {"ok": True}
 
 
+@router.get("/bots", response_model=list[BotDialogSummary])
+async def list_bot_dialogs(request: Request) -> list[BotDialogSummary]:
+    """List Telegram bots and groups in the user's chats for bot movie search setup."""
+    return await request.app.state.bot_search.list_bot_dialogs()
+
+
+@router.get("/bot-config", response_model=BotSearchConfigResponse)
+async def get_bot_search_config(request: Request) -> BotSearchConfigResponse:
+    """Return configured Telegram search bot and destination channel."""
+    return request.app.state.bot_search.get_config()
+
+
+@router.put("/bot-config", response_model=BotSearchConfigResponse)
+async def update_bot_search_config(
+    payload: BotSearchConfigRequest,
+    request: Request,
+) -> BotSearchConfigResponse:
+    """Save default Telegram search bot and destination channel."""
+    return await request.app.state.bot_search.save_config(payload.bot_peer, payload.target_chat_id)
+
+
+@router.post("/bot-search", response_model=BotSearchActionResponse)
+async def search_via_telegram_bot(
+    payload: BotSearchRequest,
+    request: Request,
+) -> BotSearchActionResponse:
+    """Send a movie query to the configured Telegram bot and return clickable options or saved videos."""
+    return await request.app.state.bot_search.search(
+        payload.query,
+        bot_peer=payload.bot_peer,
+        target_chat_id=payload.target_chat_id,
+    )
+
+
+@router.post("/bot-click", response_model=BotSearchActionResponse)
+async def click_telegram_bot_option(
+    payload: BotClickRequest,
+    request: Request,
+) -> BotSearchActionResponse:
+    """Click a Telegram bot reply button/link and auto-save delivered videos to the TeleFlix channel."""
+    return await request.app.state.bot_search.click_option(
+        chat_id=payload.chat_id,
+        message_id=payload.message_id,
+        row=payload.row,
+        col=payload.col,
+        kind=payload.kind,
+        url=payload.url,
+        command=payload.command,
+        target_chat_id=payload.target_chat_id,
+    )
+
+
 @router.post("/media/{chat_id}/{message_id}/watchlist")
 async def toggle_watchlist(
     chat_id: int,
@@ -198,3 +256,55 @@ async def save_track_preferences(
     if not updated:
         raise MediaNotFoundError("Media item not found in TeleFlix catalog.", status_code=404)
     return {"ok": True}
+
+
+@router.get("/bots", response_model=list[BotDialogSummary])
+async def list_bot_dialogs(request: Request) -> list[BotDialogSummary]:
+    """List Telegram bots and groups in the user's chats for bot movie search setup."""
+    return await request.app.state.bot_search.list_bot_dialogs()
+
+
+@router.get("/bot-config", response_model=BotSearchConfigResponse)
+async def get_bot_search_config(request: Request) -> BotSearchConfigResponse:
+    """Return configured Telegram search bot and destination channel."""
+    return request.app.state.bot_search.get_config()
+
+
+@router.put("/bot-config", response_model=BotSearchConfigResponse)
+async def update_bot_search_config(
+    payload: BotSearchConfigRequest,
+    request: Request,
+) -> BotSearchConfigResponse:
+    """Save default Telegram search bot and destination channel."""
+    return await request.app.state.bot_search.save_config(payload.bot_peer, payload.target_chat_id)
+
+
+@router.post("/bot-search", response_model=BotSearchActionResponse)
+async def search_via_telegram_bot(
+    payload: BotSearchRequest,
+    request: Request,
+) -> BotSearchActionResponse:
+    """Send a movie query to the configured Telegram bot and return clickable options or saved videos."""
+    return await request.app.state.bot_search.search(
+        payload.query,
+        bot_peer=payload.bot_peer,
+        target_chat_id=payload.target_chat_id,
+    )
+
+
+@router.post("/bot-click", response_model=BotSearchActionResponse)
+async def click_telegram_bot_option(
+    payload: BotClickRequest,
+    request: Request,
+) -> BotSearchActionResponse:
+    """Click a Telegram bot reply button/link and auto-save delivered videos to the TeleFlix channel."""
+    return await request.app.state.bot_search.click_option(
+        chat_id=payload.chat_id,
+        message_id=payload.message_id,
+        row=payload.row,
+        col=payload.col,
+        kind=payload.kind,
+        url=payload.url,
+        command=payload.command,
+        target_chat_id=payload.target_chat_id,
+    )

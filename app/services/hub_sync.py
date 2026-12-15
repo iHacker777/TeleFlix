@@ -295,6 +295,17 @@ class HubSyncService:
             ffmpeg_available=self.preview_extractor.ffmpeg_available,
         )
 
+    async def index_forwarded_message(self, chat_id: int, chat_name: str, message: Any) -> HubMediaItem | None:
+        """Immediately index a newly copied/forwarded video message into the hub catalog."""
+        record = self._build_record_dict(int(chat_id), chat_name, message)
+        if record is None:
+            return None
+        self.hub_store.upsert_media_items([record])
+        self.hub_store.update_source_sync_cursor(int(chat_id), last_synced_msg_id=int(message.id))
+        await self.enrich_pending_tmdb()
+        row = self.hub_store.get_media_item(int(chat_id), int(message.id))
+        return self._row_to_hub_item(row) if row else None
+
     async def configure_sources(self, source_ids: list[int], *, require_non_empty: bool = False) -> HubSyncResponse:
         """Update selected TeleFlix channels/chats and immediately sync the library."""
         unique_ids = list(dict.fromkeys(int(cid) for cid in source_ids))
