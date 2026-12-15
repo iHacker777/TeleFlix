@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -21,7 +22,15 @@ from app.services.preview_extractor import PreviewExtractor
 from app.services.streamer import TelegramVideoStreamer
 from app.services.telegram_client import TelegramAuthError, TelegramSessionManager
 
-STATIC_DIR = Path(__file__).resolve().parent / "static"
+def _resolve_static_dir() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        bundled = Path(getattr(sys, "_MEIPASS")) / "app" / "static"
+        if bundled.exists():
+            return bundled
+    return Path(__file__).resolve().parent / "static"
+
+
+STATIC_DIR = _resolve_static_dir()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -9,11 +10,21 @@ from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _default_app_root() -> Path:
+    """Return writable user app-data directory when frozen as an executable; `.` otherwise."""
+    if getattr(sys, "frozen", False):
+        if sys.platform == "win32":
+            base = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+            return base / "TeleFlix"
+        return Path.home() / ".teleflix"
+    return Path(".")
+
+
 class Settings(BaseSettings):
     """Application settings loaded from environment variables and .env."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=str(_default_app_root() / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -29,7 +40,7 @@ class Settings(BaseSettings):
     tg_phone: str | None = Field(default=None, alias="TG_PHONE")
 
     # Storage paths
-    data_dir: Path = Path("data")
+    data_dir: Path = Field(default_factory=lambda: _default_app_root() / "data")
     session_name: str = "telegram_streamer"
 
     # Streaming & caching settings

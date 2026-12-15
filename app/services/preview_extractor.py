@@ -3,43 +3,59 @@ from __future__ import annotations
 import asyncio
 import logging
 import shutil
+import subprocess
+import sys
 from pathlib import Path
+from typing import Any
 
 from app.config import Settings
 
 logger = logging.getLogger(__name__)
 
 
-def find_ffmpeg() -> str | None:
-    """Locate ffmpeg binary on PATH or common Homebrew locations."""
-    found = shutil.which("ffmpeg")
+def windows_subprocess_kwargs() -> dict[str, Any]:
+    """Suppress flashing console windows when spawning FFmpeg from a Windows GUI app."""
+    if sys.platform == "win32":
+        return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)}
+    return {}
+
+
+def _find_media_binary(name: str) -> str | None:
+    """Locate ffmpeg/ffprobe in bundled frozen directories, PATH, or common Unix locations."""
+    exe_name = f"{name}.exe" if sys.platform == "win32" else name
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        candidates = [exe_dir / "bin" / exe_name, exe_dir / exe_name]
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            mp = Path(meipass)
+            candidates.extend([mp / "bin" / exe_name, mp / exe_name])
+        for cand in candidates:
+            if cand.exists():
+                return str(cand)
+
+    found = shutil.which(name)
     if found:
         return found
     for candidate in (
-        "/opt/homebrew/bin/ffmpeg",
-        "/opt/homebrew/opt/ffmpeg/bin/ffmpeg",
-        "/usr/local/bin/ffmpeg",
-        "/usr/bin/ffmpeg",
+        f"/opt/homebrew/bin/{name}",
+        f"/opt/homebrew/opt/ffmpeg/bin/{name}",
+        f"/usr/local/bin/{name}",
+        f"/usr/bin/{name}",
     ):
         if Path(candidate).exists():
             return candidate
     return None
+
+
+def find_ffmpeg() -> str | None:
+    """Locate ffmpeg binary."""
+    return _find_media_binary("ffmpeg")
 
 
 def find_ffprobe() -> str | None:
-    """Locate ffprobe binary on PATH or common Homebrew locations."""
-    found = shutil.which("ffprobe")
-    if found:
-        return found
-    for candidate in (
-        "/opt/homebrew/bin/ffprobe",
-        "/opt/homebrew/opt/ffmpeg/bin/ffprobe",
-        "/usr/local/bin/ffprobe",
-        "/usr/bin/ffprobe",
-    ):
-        if Path(candidate).exists():
-            return candidate
-    return None
+    """Locate ffprobe binary."""
+    return _find_media_binary("ffprobe")
 
 
 class PreviewExtractor:
@@ -142,6 +158,7 @@ class PreviewExtractor:
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                **windows_subprocess_kwargs(),
             )
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=15.0)
             if proc.returncode == 0 and stdout and stdout.startswith(b"\xff\xd8"):

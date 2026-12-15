@@ -14,7 +14,7 @@ from typing import Any
 
 from app.config import Settings
 from app.models import HlsAudioTrack, HlsSubtitleTrack, HlsTracksResponse
-from app.services.preview_extractor import find_ffmpeg, find_ffprobe
+from app.services.preview_extractor import find_ffmpeg, find_ffprobe, windows_subprocess_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -201,6 +201,7 @@ class HlsManager:
                     "-encoders",
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.DEVNULL,
+                    **windows_subprocess_kwargs(),
                 )
                 stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=5.0)
                 encoders_text = stdout.decode("utf-8", errors="ignore")
@@ -231,6 +232,7 @@ class HlsManager:
                                 "-",
                                 stdout=asyncio.subprocess.DEVNULL,
                                 stderr=asyncio.subprocess.DEVNULL,
+                                **windows_subprocess_kwargs(),
                             )
                             await asyncio.wait_for(probe_proc.wait(), timeout=3.0)
                             if probe_proc.returncode == 0:
@@ -299,6 +301,7 @@ class HlsManager:
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                **windows_subprocess_kwargs(),
             )
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=25.0)
             if proc.returncode != 0:
@@ -667,6 +670,7 @@ class HlsManager:
             *cmd,
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.PIPE,
+            **windows_subprocess_kwargs(),
         )
         run = TranscodeRun(
             run_id=run_id,

@@ -1,0 +1,93 @@
+name: Build Windows Installer
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Installer version (e.g. 1.0.0)"
+        required: false
+        default: "1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[windows]"
+          $ErrorActionPreference = "Continue"
+          pip install --only-binary :all: cryptg
+          $global:LASTEXITCODE = 0
+
+      - name: Generate Windows .ico icon
+        shell: pwsh
+        run: |
+          python -c "from PIL import Image; img = Image.open('app/static/icon-512.png').convert('RGBA'); img.save('windows/teleflix.ico', format='ICO', sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])"
+
+      - name: Download FFmpeg & FFprobe for Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path "windows/bin" | Out-Null
+          $zipPath = "$env:TEMP\ffmpeg.zip"
+          $extractDir = "$env:TEMP\ffmpeg_extract"
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $zipPath
+          Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+          $binDir = Get-ChildItem -Path $extractDir -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1 | ForEach-Object { $_.DirectoryName }
+          if (-not $binDir) { throw "Could not find ffmpeg.exe in downloaded archive." }
+          Copy-Item (Join-Path $binDir "ffmpeg.exe") "windows/bin/ffmpeg.exe" -Force
+          Copy-Item (Join-Path $binDir "ffprobe.exe") "windows/bin/ffprobe.exe" -Force
+
+      - name: Build TeleFlix.exe with PyInstaller
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm windows/TeleFlix.spec
+
+      - name: Compile TeleFlix-Setup.exe with Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue | ForEach-Object { $_.Source }
+          if (-not $iscc) {
+            $defaultPath = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            if (Test-Path $defaultPath) { $iscc = $defaultPath }
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          $ver = "${{ github.ref_name }}".TrimStart("v")
+          if (-not $ver -or "${{ github.event_name }}" -eq "workflow_dispatch") {
+            $ver = "${{ inputs.version }}"
+          }
+          if (-not $ver) { $ver = "1.0.0" }
+          & $iscc "/DAppVersion=$ver" "windows/installer.iss"
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TeleFlix-Setup-Windows
+          path: dist/TeleFlix-Setup.exe
+
+      - name: Attach TeleFlix-Setup.exe to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/TeleFlix-Setup.exe
+          generate_release_notes: true
