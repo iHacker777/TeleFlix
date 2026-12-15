@@ -1,37 +1,43 @@
-# TeleFlix
+# 🎬 TeleFlix
 
-A Netflix-style personal media center and streaming server built with **Python 3.12+**, **Telethon**, **FastAPI**, **Uvicorn**, **FFmpeg**, and **Pydantic**. Stream movies and videos directly from your private Telegram channels, private groups, personal chats, and Saved Messages—without downloading full files to your Mac.
-
----
-
-## Key Features
-
-- **Native macOS Desktop App (`TeleFlix.app`):**
-  - Double-click to automatically start the local server (`http://localhost:8000`) and open TeleFlix in a native dark macOS window with full-screen support.
-  - Closing the window (`Cmd + Q` or `✕`) automatically stops the background server.
-- **One-Time Setup & Source Management:**
-  - After signing in with Telegram (API ID, API Hash, Phone, OTP, and 2FA password), pick the channels/chats you want in your library.
-  - Switch, add, or remove source channels anytime under **⚙ Channels**—the local SQLite catalog (`data/hub.db`) updates automatically.
-- **Built-In Player with Multi-Audio, Subtitles & Resume:**
-  - Plays `.mp4` / `.mov` directly and automatically uses **on-demand FFmpeg HLS** (hardware-accelerated on Apple Silicon) for `.mkv` files with surround audio (`EAC3`, `DD+5.1`, `DTS`, `AC3`).
-  - Switch **Audio languages** and **Text Subtitles (CC)** right inside the player—your selected tracks and playback timestamp (**Continue Watching / Resume**) are remembered per movie.
-- **Rich Posters & Previews:**
-  - Supports **TMDB** posters, backdrops, ratings, descriptions, and genre rows (optional API key), **adjacent Telegram poster photos**, Telegram thumbnails, and **FFmpeg frame extraction**.
-- **Mobile & External Player Ready:**
-  - Stream on your **iPhone or Android** over Wi-Fi (`http://<your-mac-ip>:8000`), or launch directly in **VLC** (Mac, iOS, Android) and **MX Player** (Android).
+> **Your private Telegram channels, transformed into a fast Netflix-style streaming theater.**  
+> Built with **Python 3.12+**, **Telethon**, **FastAPI**, **Uvicorn**, **FFmpeg**, and **Pydantic** — stream movies and videos from private channels, groups, personal chats, and Saved Messages **without downloading full files**.
 
 ---
 
-## Before You Install
+## ✨ Key Features
 
-1. **Operating System:** macOS 13+ (Apple Silicon or Intel) **or** Windows 10 / 11 (with PowerShell & `winget`).
-2. **Telegram API Credentials:** Free from **[my.telegram.org/apps](https://my.telegram.org/apps)** (*API ID* and *API Hash*).
-3. *(Optional)* **TMDB API Key:** Free from **[themoviedb.org/settings/api](https://www.themoviedb.org/settings/api)** for official movie posters, backdrops, ratings, and genre rows.
-4. *(Optional)* **[VLC Media Player](https://www.videolan.org/vlc/):** Only needed if you want to use the **Open in VLC** button (for Blu-ray PGS image subtitles or direct playback).
+- 🍎 **Native macOS Desktop App (`TeleFlix.app`):**
+  - Double-click to automatically start the local server (`http://127.0.0.1:8000`) and launch TeleFlix in a sleek dark macOS window with full-screen support.
+  - Quitting the app (`Cmd + Q` or `✕`) automatically stops the background server.
+- ⚡ **Fast MTProto Streaming Engine:**
+  - HTTP `Range` (`206 Partial Content`) streaming via Telethon `iter_download` with 4 KiB-aligned offsets and automatic `file_reference` refresh.
+  - **In-memory header/tail LRU cache** + **async read-ahead buffer** + optional **`cryptg`** C-decryption for instant startup and snappy seeking in both browser and VLC.
+- 🎧 **Built-In Player with Multi-Audio, Subtitles & Resume:**
+  - Direct playback for `.mp4` / `.mov`, and **on-demand FFmpeg HLS** for `.mkv` files with surround audio (`EAC3`, `DD+5.1`, `DTS`, `AC3`).
+  - Hardware-accelerated encoding auto-detection (**Apple VideoToolbox** on macOS; **NVIDIA NVENC / Intel QSV / AMD AMF** on Windows with fast `libx264` fallback).
+  - Switch **Audio languages** and **Text Subtitles (CC)** live inside the player — selected tracks and watch position (**Continue Watching / Resume**) are saved per movie.
+- 🖼️ **Rich Posters & Previews:**
+  - Automatically pulls **TMDB** posters, backdrops, ratings, descriptions, and genre rows (optional API key), **adjacent Telegram poster photos**, Telegram thumbnails, or **FFmpeg frame extraction**.
+- 📱 **Same-Wi-Fi iPhone / Android PWA & External Players:**
+  - Install TeleFlix directly onto your **iPhone or Android Home Screen** over local Wi-Fi (with automatic macOS `.local` Bonjour discovery so IP changes won't break your icon).
+  - One-click **Open in VLC** (macOS, Windows, iOS, Android), **MX Player** (Android), **Copy Stream URL**, or **`.M3U` playlist** download.
+- ⚙️ **One-Time Setup & Live Channel Switching:**
+  - Sign in once with Telegram (API ID, API Hash, Phone, OTP, and optional 2FA) — sessions stay persisted securely in `data/sessions/`.
+  - Add, switch, or remove source channels anytime under **⚙ Channels**, and your local SQLite library (`data/hub.db`) updates automatically.
 
 ---
 
-## Installation (macOS)
+## 📋 Before You Install
+
+1. 💻 **OS:** macOS 13+ (Apple Silicon or Intel) **or** Windows 10 / 11 (with PowerShell & `winget`).
+2. 🔑 **Telegram API Credentials:** Free from **[my.telegram.org/apps](https://my.telegram.org/apps)** (*API ID* and *API Hash*).
+3. 🎞️ *(Optional)* **TMDB API Key:** Free from **[themoviedb.org/settings/api](https://www.themoviedb.org/settings/api)** for movie posters, backdrops, ratings, and genre rows.
+4. 🟠 *(Optional)* **[VLC Media Player](https://www.videolan.org/vlc/):** Only needed for the **Open in VLC** button (for Blu-ray PGS image subtitles or external playback).
+
+---
+
+## 🍎 Installation (macOS)
 
 ### Option 1: One-Command Install (Recommended)
 
@@ -45,15 +51,13 @@ curl -fsSL https://raw.githubusercontent.com/runnerjack007/TeleFlix/main/install
 1. Clones `TeleFlix` into `~/TeleFlix`.
 2. Checks Xcode Command Line Tools (`swiftc`) and Homebrew.
 3. Installs **Python 3.13** and **FFmpeg** (if missing).
-4. Creates `.venv`, installs all Python dependencies, and initializes `.env`.
-5. Builds **`TeleFlix.app`**, installs it to `/Applications/TeleFlix.app`, and launches it.
+4. Creates `.venv`, installs dependencies (plus best-effort `cryptg`), and creates `.env`.
+5. Builds **`TeleFlix.app`**, installs it into `/Applications/TeleFlix.app`, and launches it.
 
-> **Prefer opening in Chrome/Safari instead of the Mac app window?**
+> 🌐 **Prefer opening in Chrome/Safari instead of the Mac app window?**
 > ```bash
 > curl -fsSL https://raw.githubusercontent.com/runnerjack007/TeleFlix/main/install.sh | bash -s -- --web
 > ```
-
----
 
 ### Option 2: From a Cloned / Downloaded Repo
 
@@ -63,8 +67,6 @@ cd ~/TeleFlix
 ./install.sh
 ```
 Or simply **double-click `Install TeleFlix.command`** in Finder.
-
----
 
 ### Option 3: Manual Step-by-Step Setup
 
@@ -78,7 +80,7 @@ brew install python@3.13 ffmpeg
 # 2. Create virtual environment and install TeleFlix
 /opt/homebrew/bin/python3.13 -m venv .venv
 .venv/bin/pip install --upgrade pip
-.venv/bin/pip install -e .
+.venv/bin/pip install -e ".[fast]"
 
 # 3. Create environment config
 cp .env.example .env
@@ -94,11 +96,11 @@ To run the web server manually without the Mac app:
 ```bash
 .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
-Then open `http://localhost:8000`.
+Then open `http://127.0.0.1:8000`.
 
 ---
 
-## Installation (Windows 10 / 11)
+## 🪟 Installation (Windows 10 / 11)
 
 ### Option 1: One-Line PowerShell Install (Recommended)
 
@@ -111,12 +113,10 @@ irm https://raw.githubusercontent.com/runnerjack007/TeleFlix/main/install.ps1 | 
 **What this does automatically:**
 1. Installs **Git**, **Python 3.13**, and **FFmpeg** via `winget` (if missing).
 2. Clones `TeleFlix` into `%USERPROFILE%\TeleFlix`.
-3. Creates `.venv`, installs all Python dependencies, and initializes `.env`.
-4. Starts TeleFlix and opens `http://localhost:8000` in your browser.
+3. Creates `.venv`, installs dependencies (plus prebuilt `cryptg` wheel when available), and creates `.env`.
+4. Starts TeleFlix and opens `http://127.0.0.1:8000` in your browser.
 
-> **Next time you want to launch TeleFlix on Windows:** Simply double-click **`Start TeleFlix.bat`** inside `%USERPROFILE%\TeleFlix` (you can also right-click it → *Create shortcut* on your Desktop).
-
----
+> ▶️ **Next time you want to launch TeleFlix on Windows:** Double-click **`Start TeleFlix.bat`** inside `%USERPROFILE%\TeleFlix` (you can also right-click it → *Create shortcut* on your Desktop).
 
 ### Option 2: Manual Setup on Windows
 
@@ -139,65 +139,67 @@ copy .env.example .env
 # 5. Start TeleFlix
 .venv\Scripts\uvicorn.exe app.main:app --host 0.0.0.0 --port 8000
 ```
-Then open `http://localhost:8000` in your browser (or double-click **`Start TeleFlix.bat`**).
+Then open `http://127.0.0.1:8000` in your browser (or double-click **`Start TeleFlix.bat`**).
 
 ---
 
-## First-Time Setup Guide
+## 🚀 First-Time Setup Guide
 
-1. **Sign in to Telegram:**
+1. 🔐 **Sign in to Telegram:**
    - Enter your **API ID**, **API Hash**, and **Phone Number** (international format, e.g. `+15551234567`).
    - Enter the Telegram verification **OTP code** (and your **Two-Step Verification password** if enabled).
    - Your session is saved locally in `data/sessions/` (`0600` permissions), so you won't be asked for OTP again on restart.
-2. **Choose Your Sources:**
-   - Select the private Telegram channels, groups, personal chats, or Saved Messages containing your movies, then click **Build My TeleFlix**.
-3. **Add Posters (Optional):**
+2. 📺 **Choose Your Sources:**
+   - Select the private Telegram channels, groups, personal chats, or Saved Messages containing your videos, then click **Build My TeleFlix**.
+3. 🎨 **Add Posters (Optional):**
    - Click **⚙ Channels** in the top bar, paste your **TMDB API Key** (v3 key or v4 Read Access Token), and click **Apply Key** (or set `TMDB_API_KEY=` in `.env`).
 
 ---
 
-## Using TeleFlix on Your iPhone / Android (Same Wi-Fi)
+## 📱 Using TeleFlix as an iPhone / Android App (Same Wi-Fi)
 
 1. Keep **`TeleFlix.app`** (Mac) or **`Start TeleFlix.bat`** / `uvicorn` (Windows) running.
-2. Find your computer's local IP address:
-   - **Mac (`TeleFlix.app`):** Press **`Cmd + L`** (*View → Show Mobile LAN URL*).
-   - **Windows:** Run `ipconfig` in PowerShell/CMD and look for **IPv4 Address** (e.g., `192.168.1.6`).
-3. Open `http://<YOUR-PC-IP>:8000` in Safari (iPhone) or Chrome (Android) on the same Wi-Fi network:
-   - Play directly in the mobile browser, or tap **Open in VLC** / **Open in Player / MX**.
+2. Open **⚙ Channels** inside TeleFlix and copy the URL shown under **Phone / iPhone PWA App (Same Wi-Fi)**:
+   - 🍎 **On macOS:** TeleFlix automatically detects your Bonjour `.local` link (e.g. `http://Your-Mac.local:8000`), which keeps working even if your Wi-Fi IP changes! *(Tip: you can also press **`Cmd + L`** inside `TeleFlix.app`.)*
+   - 🪟 **On Windows:** Use the detected `http://192.168.x.x:8000` LAN IP shown in **⚙ Channels** (or check `ipconfig`).
+3. Open that link on your phone while on the same Wi-Fi:
+   - **iPhone (Safari):** Tap **Share → Add to Home Screen** to install TeleFlix as a full-screen standalone Home Screen app.
+   - **Android (Chrome):** Tap **⋮ → Add to Home screen / Install app**.
+   - Play directly inside the app (native HLS works on iOS Safari) or tap **Open in VLC** / **Open in Player / MX**.
 
 ---
 
-## Updating TeleFlix
+## 🔄 Updating TeleFlix
 
-Your Telegram session, watch progress, and `.env` are kept inside `data/` and `.env` (both git-ignored), so updating preserves everything:
+Your Telegram session, watch progress, watchlist, and `.env` live inside `data/` and `.env` (both git-ignored), so updating keeps everything intact:
 
-- **macOS:**
+- 🍎 **macOS:**
   ```bash
   cd ~/TeleFlix && git pull && ./install.sh
   ```
-- **Windows (PowerShell):**
+- 🪟 **Windows (PowerShell — close the running TeleFlix window first):**
   ```powershell
   cd $HOME\TeleFlix; git pull; .\install.ps1
   ```
 
 ---
 
-## Troubleshooting
+## 🛠️ Troubleshooting
 
-- **"Xcode Command Line Tools" popup appears on a new Mac:**
+- **⚠️ "Xcode Command Line Tools" popup appears on a new Mac:**  
   Click **Install**, wait for it to finish, then re-run the install command.
-- **macOS says `"TeleFlix.app" cannot be opened` / developer cannot be verified:**
+- **🛡️ macOS says `"TeleFlix.app" cannot be opened` / developer cannot be verified:**  
   Right-click `/Applications/TeleFlix.app` → **Open** → **Open** (only needed once).
-- **Windows PowerShell says running scripts is disabled (`ExecutionPolicy`):**
+- **📜 Windows PowerShell says running scripts is disabled (`ExecutionPolicy`):**  
   Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` in PowerShell, or double-click **`Start TeleFlix.bat`**.
-- **Phone cannot reach `http://<YOUR-PC-IP>:8000`:**
-  Make sure both devices are on the same Wi-Fi and allow Python/`uvicorn` through **macOS Firewall** (*System Settings → Network → Firewall*) or **Windows Defender Firewall** (Private network).
-- **Logs (macOS):**
+- **📶 Phone cannot reach TeleFlix over Wi-Fi:**  
+  Ensure both devices are on the same Wi-Fi network, allow Python/`uvicorn` through **macOS Firewall** (*System Settings → Network → Firewall*) or **Windows Defender Firewall** (*Private network*), and allow **Local Network** permission on iPhone Safari when prompted.
+- **📄 Logs (macOS):**  
   Server logs are saved at `~/TeleFlix/data/server.log`.
 
 ---
 
-## Running Tests
+## 🧪 Running Tests
 
 ```bash
 cd ~/TeleFlix
