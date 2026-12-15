@@ -315,12 +315,23 @@ class HubSyncService:
         client = await self.session_manager.get_authorized_client()
         await self.ensure_live_listener()
 
+        inaccessible_errors = (
+            ValueError,
+            errors.PeerIdInvalidError,
+            errors.ChannelPrivateError,
+            errors.ChatForbiddenError,
+            errors.UserBannedInChannelError,
+            errors.ChannelInvalidError,
+        )
         resolved_sources: list[dict[str, Any]] = []
+        skipped_ids: list[int] = []
         for chat_id in unique_ids:
             try:
                 entity = await client.get_entity(chat_id)
-            except (ValueError, errors.PeerIdInvalidError, errors.ChannelPrivateError) as exc:
-                raise MediaNotFoundError(f"Cannot access chat {chat_id}: {exc}", status_code=404) from exc
+            except inaccessible_errors as exc:
+                logger.warning("Skipping inaccessible chat_id=%s while configuring sources: %s", chat_id, exc)
+                skipped_ids.append(chat_id)
+                continue
             title, chat_type, username = self._classify_entity(entity, chat_id)
             resolved_sources.append(
                 {
@@ -329,6 +340,12 @@ class HubSyncService:
                     "chat_type": chat_type.value,
                     "username": username,
                 }
+            )
+
+        if unique_ids and not resolved_sources:
+            raise MediaNotFoundError(
+                "None of the selected channels or chats are currently accessible.",
+                status_code=404,
             )
 
         self.hub_store.replace_sources(resolved_sources)
@@ -349,7 +366,14 @@ class HubSyncService:
 
         try:
             entity = await client.get_entity(chat_id)
-        except (ValueError, errors.PeerIdInvalidError, errors.ChannelPrivateError) as exc:
+        except (
+            ValueError,
+            errors.PeerIdInvalidError,
+            errors.ChannelPrivateError,
+            errors.ChatForbiddenError,
+            errors.UserBannedInChannelError,
+            errors.ChannelInvalidError,
+        ) as exc:
             logger.warning("Skipping inaccessible hub source chat_id=%s: %s", chat_id, exc)
             return 0
 

@@ -12,7 +12,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="apple-touch-icon" sizes="192x192" href="/static/icon-192.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=7" />
+  <link rel="stylesheet" href="/static/styles.css?v=8" />
 </head>
 <body>
   <!-- Top Navigation -->
@@ -282,37 +282,6 @@
         <p id="previewStatusNote" class="hint" style="margin:6px 0 0 0;"></p>
       </div>
 
-      <div class="tmdb-box">
-        <div class="tmdb-row">
-          <div class="field" style="flex:1;">
-            <span>Phone / iPhone PWA App (Same Wi-Fi)</span>
-            <input type="text" id="wifiAppUrlInput" readonly value="Detecting local Wi-Fi URL..." />
-          </div>
-          <button id="copyWifiUrlBtn" class="btn btn-secondary" type="button">Copy URL</button>
-        </div>
-        <p id="wifiAppNote" class="hint" style="margin:6px 0 0 0;">
-          Open this link in iPhone Safari on the same Wi-Fi → tap Share → Add to Home Screen. It connects directly to port 8000 here.
-        </p>
-      </div>
-
-      <div class="tmdb-box">
-        <div class="bot-config-grid">
-          <label class="field">
-            <span>Search Movie Bot (pick or type @username)</span>
-            <select id="botPickerSelect" class="input"></select>
-            <input type="text" id="botPeerInput" placeholder="e.g. @MovieSearchBot" autocomplete="off" />
-          </label>
-          <label class="field">
-            <span>Auto-Save Found Movies To</span>
-            <select id="botTargetChannelSelect" class="input"></select>
-          </label>
-        </div>
-        <div class="row-actions" style="margin-top:8px;justify-content:space-between;">
-          <span class="hint">Movies selected from bot results are automatically copied into your chosen TeleFlix channel.</span>
-          <button id="saveBotConfigBtn" class="btn btn-secondary" type="button">Save Bot Setup</button>
-        </div>
-      </div>
-
       <div class="settings-footer">
         <div class="row-actions">
           <button id="settingsScanOlderBtn" class="btn btn-ghost btn-sm" type="button">Scan Older Messages</button>
@@ -370,6 +339,6 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
-  <script src="/static/app.js?v=7"></script>
+  <script src="/static/app.js?v=8"></script>
 </body>
 </html>

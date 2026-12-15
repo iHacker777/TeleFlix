@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from telethon import errors
 from telethon.tl import types
 
 from app.config import Settings
@@ -310,3 +311,26 @@ async def test_tmdb_enrichment_and_ffmpeg_preview_fallback(
         frame = await client.get("/api/hub/media/-1000000000200/12/preview")
         assert frame.status_code == 200
         assert frame.content == b"\xff\xd8\xff\xe0FFMPEG_FRAME"
+
+
+@pytest.mark.asyncio
+async def test_configure_sources_skips_inaccessible_private_channels(tmp_path: Path) -> None:
+    app, fake_client = _make_hub_app(tmp_path)
+    orig_get_entity = fake_client.get_entity
+
+    async def get_entity_with_private_err(chat_id: int):
+        if chat_id == -1005994295858:
+            raise errors.ChannelPrivateError(request=None)
+        return await orig_get_entity(chat_id)
+
+    fake_client.get_entity = get_entity_with_private_err  # type: ignore[method-assign]
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        res = await client.put(
+            "/api/hub/sources",
+            json={"source_ids": [-1005994295858, -1000000000200]},
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert [s["chat_id"] for s in body["sources"]] == [-1000000000200]
+        assert body["total_items"] >= 1

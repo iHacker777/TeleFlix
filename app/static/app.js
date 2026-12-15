@@ -277,8 +277,17 @@ async function bootstrap() {
 /* ---------- Source Picker (shared by Onboarding Setup & Settings Modal) ---------- */
 
 async function fetchAllChats() {
-  const data = await apiFetch("/api/chats?limit=200");
-  state.allChats = data.items || [];
+  const all = [];
+  let offset = 0;
+  const pageSize = 200;
+  for (let page = 0; page < 5; page += 1) {
+    const data = await apiFetch(`/api/chats?limit=${pageSize}&offset=${offset}`);
+    const items = data.items || [];
+    all.push(...items);
+    if (!data.has_more || items.length === 0) break;
+    offset += items.length;
+  }
+  state.allChats = all;
 }
 
 function renderSourcePicker({ gridId, countId, searchText, filterType, selectedSet, submitBtnId }) {
@@ -369,31 +378,23 @@ async function openSettingsModal() {
   state.settingsSelectedIds = new Set(currentIds);
 
   try {
-    const [hubState, , netInfo] = await Promise.all([
+    const [hubState] = await Promise.all([
       apiFetch("/api/hub/state"),
       fetchAllChats(),
-      apiFetch("/api/network-info").catch(() => null),
     ]);
     state.hubState = hubState;
-    loadBotSetupUI().catch(() => {});
     const tmdbStatus = hubState.tmdb_configured ? "TMDB active" : "TMDB not set";
     const ffmpegStatus = hubState.ffmpeg_available
       ? "ffmpeg frame extraction active"
       : "ffmpeg not installed (run 'brew install ffmpeg' to extract frames from files without thumbnails)";
     el("previewStatusNote").textContent = `Preview engines: ${tmdbStatus} • Adjacent Telegram posters active • ${ffmpegStatus}`;
 
-    if (netInfo?.recommended_url) {
-      el("wifiAppUrlInput").value = netInfo.recommended_url;
-      const altParts = [];
-      if (netInfo.mdns_url && netInfo.mdns_url !== netInfo.recommended_url) {
-        altParts.push(`Hostname: ${netInfo.mdns_url}`);
+    // Drop any previously saved IDs that no longer exist in accessible Telegram chats
+    const accessibleIds = new Set(state.allChats.map((c) => c.id));
+    for (const id of Array.from(state.settingsSelectedIds)) {
+      if (!accessibleIds.has(id)) {
+        state.settingsSelectedIds.delete(id);
       }
-      if (netInfo.lan_url && netInfo.lan_url !== netInfo.recommended_url) {
-        altParts.push(`Direct IP: ${netInfo.lan_url}`);
-      }
-      const altInfo = altParts.length ? ` (${altParts.join(" • ")})` : "";
-      el("wifiAppNote").textContent =
-        `Open in iPhone Safari on the same Wi-Fi → Share → Add to Home Screen${altInfo}.`;
     }
 
     renderSourcePicker({
@@ -1352,17 +1353,6 @@ el("settingsTypeFilters").addEventListener("click", (e) => {
   });
 });
 
-el("copyWifiUrlBtn").addEventListener("click", async () => {
-  const url = el("wifiAppUrlInput").value.trim();
-  if (!url) return;
-  try {
-    await copyToClipboard(url);
-    showToast("Wi-Fi PWA URL copied — open it in Safari on your phone!");
-  } catch {
-    showToast("Select and copy the Wi-Fi URL manually.");
-  }
-});
-
 el("saveTmdbBtn").addEventListener("click", async () => {
   const btn = el("saveTmdbBtn");
   setButtonLoading(btn, true, "Applying…");
@@ -1557,43 +1547,37 @@ el("settingsModal").addEventListener("click", (e) => {
 /* ---------- Telegram Bot Search & Auto-Save ---------- */
 
 function populateBotSelects(bots, sources, cfg) {
-  for (const selId of ["botPickerSelect", "botModalPickerSelect"]) {
-    const sel = el(selId);
-    sel.innerHTML = `<option value="">-- Select a Telegram bot --</option>`;
-    for (const b of bots) {
-      const opt = document.createElement("option");
-      const val = b.username ? `@${b.username}` : String(b.id);
-      opt.value = val;
-      opt.textContent = b.username ? `${b.title} (@${b.username})` : `${b.title} (${b.kind})`;
-      sel.appendChild(opt);
-    }
-    if (cfg?.bot_peer) {
-      sel.value = cfg.bot_peer;
-    }
+  const sel = el("botModalPickerSelect");
+  sel.innerHTML = `<option value="">-- Select a Telegram bot --</option>`;
+  for (const b of bots) {
+    const opt = document.createElement("option");
+    const val = b.username ? `@${b.username}` : String(b.id);
+    opt.value = val;
+    opt.textContent = b.username ? `${b.title} (@${b.username})` : `${b.title} (${b.kind})`;
+    sel.appendChild(opt);
+  }
+  if (cfg?.bot_peer) {
+    sel.value = cfg.bot_peer;
   }
 
-  for (const inputId of ["botPeerInput", "botModalPeerInput"]) {
-    el(inputId).value = cfg?.bot_peer || "";
-  }
+  el("botModalPeerInput").value = cfg?.bot_peer || "";
 
-  for (const targetSelId of ["botTargetChannelSelect", "botModalTargetSelect"]) {
-    const sel = el(targetSelId);
-    sel.innerHTML = "";
-    if (!sources.length) {
-      const emptyOpt = document.createElement("option");
-      emptyOpt.value = "";
-      emptyOpt.textContent = "No channels configured yet";
-      sel.appendChild(emptyOpt);
-      continue;
-    }
+  const targetSel = el("botModalTargetSelect");
+  targetSel.innerHTML = "";
+  if (!sources.length) {
+    const emptyOpt = document.createElement("option");
+    emptyOpt.value = "";
+    emptyOpt.textContent = "No channels configured yet";
+    targetSel.appendChild(emptyOpt);
+  } else {
     for (const s of sources) {
       const opt = document.createElement("option");
       opt.value = String(s.chat_id);
       opt.textContent = s.title;
-      sel.appendChild(opt);
+      targetSel.appendChild(opt);
     }
     if (cfg?.target_chat_id) {
-      sel.value = String(cfg.target_chat_id);
+      targetSel.value = String(cfg.target_chat_id);
     }
   }
 }
@@ -1609,36 +1593,9 @@ async function loadBotSetupUI(forceRefreshBots = false) {
   populateBotSelects(bots, sources, cfg);
 }
 
-for (const [selId, inputId] of [
-  ["botPickerSelect", "botPeerInput"],
-  ["botModalPickerSelect", "botModalPeerInput"],
-]) {
-  el(selId).addEventListener("change", () => {
-    if (el(selId).value) {
-      el(inputId).value = el(selId).value;
-    }
-  });
-}
-
-el("saveBotConfigBtn").addEventListener("click", async () => {
-  const btn = el("saveBotConfigBtn");
-  setAlert("settingsAlert", "");
-  setButtonLoading(btn, true, "Saving…");
-  try {
-    const peer = el("botPeerInput").value.trim() || null;
-    const rawTarget = el("botTargetChannelSelect").value;
-    const targetId = rawTarget ? Number(rawTarget) : null;
-    const cfg = await apiFetch("/api/hub/bot-config", {
-      method: "PUT",
-      body: JSON.stringify({ bot_peer: peer, target_chat_id: targetId }),
-    });
-    state.botConfig = cfg;
-    populateBotSelects(state.botList || [], state.library?.sources || state.hubState?.sources || [], cfg);
-    showToast("Bot search preferences saved!");
-  } catch (err) {
-    setAlert("settingsAlert", err.message);
-  } finally {
-    setButtonLoading(btn, false);
+el("botModalPickerSelect").addEventListener("change", () => {
+  if (el("botModalPickerSelect").value) {
+    el("botModalPeerInput").value = el("botModalPickerSelect").value;
   }
 });
 
