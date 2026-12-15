@@ -353,7 +353,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         webView.evaluateJavaScript("window.__onNativeFullscreenChange?.(false)", completionHandler: nil)
     }
 
-    // MARK: - WKNavigationDelegate
+    // MARK: - WKNavigationDelegate & WKUIDelegate
+
+    func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        if let url = navigationAction.request.url {
+            NSWorkspace.shared.open(url)
+        }
+        return nil
+    }
 
     func webView(
         _ webView: WKWebView,

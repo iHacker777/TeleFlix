@@ -37,6 +37,26 @@ function showToast(msg) {
   showToast._timer = setTimeout(() => toast.classList.add("hidden"), 2800);
 }
 
+function setButtonLoading(btn, loading, loadingText = "Loading…") {
+  if (!btn) return;
+  if (loading) {
+    if (btn.dataset.origHtml === undefined) {
+      btn.dataset.origHtml = btn.innerHTML;
+    }
+    btn.disabled = true;
+    btn.classList.add("is-loading");
+    btn.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span></span>`;
+    btn.querySelector("span:last-child").textContent = loadingText;
+  } else {
+    btn.classList.remove("is-loading");
+    if (btn.dataset.origHtml !== undefined) {
+      btn.innerHTML = btn.dataset.origHtml;
+      delete btn.dataset.origHtml;
+    }
+    btn.disabled = false;
+  }
+}
+
 async function apiFetch(url, options = {}) {
   const resp = await fetch(url, {
     headers: { "Content-Type": "application/json", ...(options.headers || {}) },
@@ -135,7 +155,7 @@ async function copyToClipboard(text) {
   if (!ok) throw new Error("Copy failed");
 }
 
-async function openInVlc(item) {
+async function openInVlc(item, btn = null) {
   const externalUrl = fullStreamUrl(item.external_stream_url);
 
   if (isIosDevice()) {
@@ -150,6 +170,7 @@ async function openInVlc(item) {
 
   if (isLocalHost()) {
     const tokenParam = new URL(externalUrl).search;
+    setButtonLoading(btn, true, "Opening VLC…");
     try {
       await apiFetch(`/api/stream/${item.chat_id}/${item.message_id}/open-vlc${tokenParam}`, {
         method: "POST",
@@ -158,6 +179,8 @@ async function openInVlc(item) {
       return;
     } catch (err) {
       showToast(err.message);
+    } finally {
+      setButtonLoading(btn, false);
     }
   }
 
@@ -559,9 +582,9 @@ function renderHero(hero) {
   el("heroRestartBtn").classList.toggle("hidden", !heroResume);
   el("heroPlayBtn").onclick = () => openDetailModal(hero, true, false);
   el("heroRestartBtn").onclick = () => openDetailModal(hero, true, true);
-  el("heroVlcBtn").onclick = () => openInVlc(hero);
+  el("heroVlcBtn").onclick = () => openInVlc(hero, el("heroVlcBtn"));
   el("heroInfoBtn").onclick = () => openDetailModal(hero, false, false);
-  el("heroWatchlistBtn").onclick = () => toggleWatchlist(hero);
+  el("heroWatchlistBtn").onclick = () => toggleWatchlist(hero, el("heroWatchlistBtn"));
 }
 
 function renderHub(data) {
@@ -806,8 +829,8 @@ function openDetailModal(item, autoPlay = false, startOver = false) {
   const hlsBtn = el("modalHlsBtn");
   hlsBtn.classList.toggle("hidden", !item.browser_playable);
   hlsBtn.onclick = () => startBrowserPlayback(item, true, false);
-  el("modalVlcBtn").onclick = () => openInVlc(item);
-  el("modalWatchlistBtn").onclick = () => toggleWatchlist(item);
+  el("modalVlcBtn").onclick = () => openInVlc(item, el("modalVlcBtn"));
+  el("modalWatchlistBtn").onclick = () => toggleWatchlist(item, el("modalWatchlistBtn"));
   el("modalCopyUrlBtn").onclick = async () => {
     try {
       await copyToClipboard(externalUrl);
@@ -1049,7 +1072,7 @@ async function startHlsPlayback(item, resumeSeconds) {
   const warning = el("playerWarning");
   const playBtn = el("modalPlayBtn");
 
-  playBtn.disabled = true;
+  setButtonLoading(playBtn, true, "Starting HLS…");
   setPlayerLoading(true, "Inspecting audio & subtitle tracks…", item);
   statusText.textContent = "Probing audio & subtitles…";
   warning.classList.add("hidden");
@@ -1075,7 +1098,7 @@ async function startHlsPlayback(item, resumeSeconds) {
     warning.textContent = `Could not start HLS transcode (${err.message}). Try Open in VLC.`;
     warning.classList.remove("hidden");
   } finally {
-    playBtn.disabled = false;
+    setButtonLoading(playBtn, false);
   }
 }
 
@@ -1133,8 +1156,9 @@ async function persistProgress(item, positionSeconds, durationSeconds) {
   }
 }
 
-async function toggleWatchlist(item) {
+async function toggleWatchlist(item, btn = null) {
   const nextVal = !item.in_watchlist;
+  setButtonLoading(btn, true, "Saving…");
   try {
     await apiFetch(`/api/hub/media/${item.chat_id}/${item.message_id}/watchlist`, {
       method: "POST",
@@ -1148,6 +1172,8 @@ async function toggleWatchlist(item) {
     }
   } catch (err) {
     showToast(err.message);
+  } finally {
+    setButtonLoading(btn, false);
   }
 }
 
@@ -1156,12 +1182,14 @@ async function toggleWatchlist(item) {
 el("startAuthForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   setAlert("authAlert", "");
+  const btn = el("sendCodeBtn");
   const payload = { phone: el("phoneInput").value.trim() };
   const apiId = el("apiIdInput").value.trim();
   const apiHash = el("apiHashInput").value.trim();
   if (apiId) payload.api_id = Number(apiId);
   if (apiHash) payload.api_hash = apiHash;
 
+  setButtonLoading(btn, true, "Sending code…");
   try {
     const auth = await apiFetch("/api/auth/start", { method: "POST", body: JSON.stringify(payload) });
     renderAuthBar(auth);
@@ -1169,12 +1197,16 @@ el("startAuthForm").addEventListener("submit", async (e) => {
     else renderAuthForm(auth);
   } catch (err) {
     setAlert("authAlert", err.message);
+  } finally {
+    setButtonLoading(btn, false);
   }
 });
 
 el("verifyCodeForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   setAlert("authAlert", "");
+  const btn = el("verifyCodeBtn");
+  setButtonLoading(btn, true, "Verifying…");
   try {
     const auth = await apiFetch("/api/auth/verify-code", {
       method: "POST",
@@ -1186,12 +1218,16 @@ el("verifyCodeForm").addEventListener("submit", async (e) => {
     else renderAuthForm(auth);
   } catch (err) {
     setAlert("authAlert", err.message);
+  } finally {
+    setButtonLoading(btn, false);
   }
 });
 
 el("verifyPasswordForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   setAlert("authAlert", "");
+  const btn = el("verifyPasswordBtn");
+  setButtonLoading(btn, true, "Unlocking…");
   try {
     const auth = await apiFetch("/api/auth/verify-password", {
       method: "POST",
@@ -1203,6 +1239,8 @@ el("verifyPasswordForm").addEventListener("submit", async (e) => {
     else renderAuthForm(auth);
   } catch (err) {
     setAlert("authAlert", err.message);
+  } finally {
+    setButtonLoading(btn, false);
   }
 });
 
@@ -1212,12 +1250,20 @@ el("restartAuthBtn").addEventListener("click", () => {
 });
 
 el("logoutBtn").addEventListener("click", async () => {
-  stopPlayer();
-  const auth = await apiFetch("/api/auth/logout", { method: "POST" });
-  state.library = null;
-  state.hubState = null;
-  renderAuthBar(auth);
-  renderAuthForm(auth);
+  const btn = el("logoutBtn");
+  setButtonLoading(btn, true, "Signing out…");
+  try {
+    stopPlayer();
+    const auth = await apiFetch("/api/auth/logout", { method: "POST" });
+    state.library = null;
+    state.hubState = null;
+    renderAuthBar(auth);
+    renderAuthForm(auth);
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    setButtonLoading(btn, false);
+  }
 });
 
 // Setup picker filters & submit
@@ -1252,8 +1298,7 @@ el("setupTypeFilters").addEventListener("click", (e) => {
 el("completeSetupBtn").addEventListener("click", async () => {
   setAlert("setupAlert", "");
   const btn = el("completeSetupBtn");
-  btn.disabled = true;
-  btn.textContent = "Indexing selected channels...";
+  setButtonLoading(btn, true, "Indexing selected channels…");
   try {
     const res = await apiFetch("/api/hub/setup", {
       method: "POST",
@@ -1264,8 +1309,8 @@ el("completeSetupBtn").addEventListener("click", async () => {
   } catch (err) {
     setAlert("setupAlert", err.message);
   } finally {
+    setButtonLoading(btn, false);
     btn.disabled = state.setupSelectedIds.size === 0;
-    btn.textContent = "Build My TeleFlix";
   }
 });
 
@@ -1316,8 +1361,7 @@ el("copyWifiUrlBtn").addEventListener("click", async () => {
 
 el("saveTmdbBtn").addEventListener("click", async () => {
   const btn = el("saveTmdbBtn");
-  btn.disabled = true;
-  btn.textContent = "Applying...";
+  setButtonLoading(btn, true, "Applying…");
   try {
     const key = el("tmdbKeyInput").value.trim();
     const res = await apiFetch("/api/hub/settings", {
@@ -1331,16 +1375,14 @@ el("saveTmdbBtn").addEventListener("click", async () => {
   } catch (err) {
     setAlert("settingsAlert", err.message);
   } finally {
-    btn.disabled = false;
-    btn.textContent = "Apply Key";
+    setButtonLoading(btn, false);
   }
 });
 
 el("saveSettingsBtn").addEventListener("click", async () => {
   setAlert("settingsAlert", "");
   const btn = el("saveSettingsBtn");
-  btn.disabled = true;
-  btn.textContent = "Updating library...";
+  setButtonLoading(btn, true, "Updating library…");
   try {
     const res = await apiFetch("/api/hub/sources", {
       method: "PUT",
@@ -1352,15 +1394,12 @@ el("saveSettingsBtn").addEventListener("click", async () => {
   } catch (err) {
     setAlert("settingsAlert", err.message);
   } finally {
-    btn.disabled = false;
-    btn.textContent = "Save & Update Library";
+    setButtonLoading(btn, false);
   }
 });
 
-async function runSync(loadOlder = false) {
-  const btn = el("syncBtn");
-  btn.disabled = true;
-  btn.textContent = "Syncing...";
+async function runSync(loadOlder = false, btn = el("syncBtn")) {
+  setButtonLoading(btn, true, loadOlder ? "Scanning…" : "Syncing…");
   try {
     const res = await apiFetch(`/api/hub/sync?load_older=${loadOlder}`, { method: "POST" });
     showToast(`Synced ${res.synced_sources} source(s): ${res.new_items_indexed} new item(s)`);
@@ -1368,16 +1407,15 @@ async function runSync(loadOlder = false) {
   } catch (err) {
     showToast(err.message);
   } finally {
-    btn.disabled = false;
-    btn.textContent = "↻ Sync";
+    setButtonLoading(btn, false);
   }
 }
 
-el("syncBtn").addEventListener("click", () => runSync(false));
-el("scanOlderBtn").addEventListener("click", () => runSync(true));
+el("syncBtn").addEventListener("click", () => runSync(false, el("syncBtn")));
+el("scanOlderBtn").addEventListener("click", () => runSync(true, el("scanOlderBtn")));
 el("settingsScanOlderBtn").addEventListener("click", async () => {
   el("settingsModal").classList.add("hidden");
-  await runSync(true);
+  await runSync(true, el("syncBtn"));
 });
 
 // Navbar filters & search

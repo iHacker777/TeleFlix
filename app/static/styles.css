@@ -158,6 +158,24 @@ body {
   cursor: not-allowed;
 }
 
+.btn.is-loading {
+  opacity: 0.85;
+}
+
+.btn-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: spin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
+.auth-helper-bar {
+  margin-bottom: 16px;
+}
+
 .btn-lg {
   padding: 12px 20px;
   font-size: 0.95rem;

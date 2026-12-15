@@ -12,7 +12,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="apple-touch-icon" sizes="192x192" href="/static/icon-192.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=5" />
+  <link rel="stylesheet" href="/static/styles.css?v=6" />
 </head>
 <body>
   <!-- Top Navigation -->
@@ -50,6 +50,17 @@
       <p class="muted">
         Connect your account once. Your session stays persisted locally so you won't be asked for OTP on restart.
       </p>
+      <div class="auth-helper-bar">
+        <a
+          id="getTelegramApiBtn"
+          class="btn btn-secondary btn-sm"
+          href="https://my.telegram.org/apps"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          🔑 Get Telegram API ID &amp; Hash (my.telegram.org) ↗
+        </a>
+      </div>
 
       <div id="authAlert" class="alert hidden"></div>
 
@@ -69,7 +80,7 @@
           <span>Phone Number (International Format)</span>
           <input type="tel" id="phoneInput" placeholder="+15551234567" required />
         </label>
-        <button type="submit" class="btn btn-primary btn-lg">Send Verification Code</button>
+        <button id="sendCodeBtn" type="submit" class="btn btn-primary btn-lg">Send Verification Code</button>
       </form>
 
       <form id="verifyCodeForm" class="stack hidden">
@@ -78,7 +89,7 @@
           <input type="text" id="otpInput" placeholder="Enter code from Telegram" autocomplete="one-time-code" required />
         </label>
         <div class="row-actions">
-          <button type="submit" class="btn btn-primary">Verify Code</button>
+          <button id="verifyCodeBtn" type="submit" class="btn btn-primary">Verify Code</button>
           <button type="button" id="restartAuthBtn" class="btn btn-secondary">Use Another Number</button>
         </div>
       </form>
@@ -88,7 +99,7 @@
           <span>Two-Step Verification Password</span>
           <input type="password" id="passwordInput" placeholder="Enter your 2FA password" required />
         </label>
-        <button type="submit" class="btn btn-primary btn-lg">Unlock Account</button>
+        <button id="verifyPasswordBtn" type="submit" class="btn btn-primary btn-lg">Unlock Account</button>
       </form>
     </div>
   </main>
@@ -299,6 +310,6 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
-  <script src="/static/app.js?v=5"></script>
+  <script src="/static/app.js?v=6"></script>
 </body>
 </html>
