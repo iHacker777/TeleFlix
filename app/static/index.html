@@ -2,9 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0b0f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="TeleFlix" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <title>TeleFlix • Telegram Streaming</title>
-  <link rel="stylesheet" href="/static/styles.css?v=4" />
+  <link rel="manifest" href="/static/manifest.json" />
+  <link rel="apple-touch-icon" sizes="192x192" href="/static/icon-192.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png" />
+  <link rel="stylesheet" href="/static/styles.css?v=5" />
 </head>
 <body>
   <!-- Top Navigation -->
@@ -262,6 +270,19 @@
         <p id="previewStatusNote" class="hint" style="margin:6px 0 0 0;"></p>
       </div>
 
+      <div class="tmdb-box">
+        <div class="tmdb-row">
+          <div class="field" style="flex:1;">
+            <span>Phone / iPhone PWA App (Same Wi-Fi)</span>
+            <input type="text" id="wifiAppUrlInput" readonly value="Detecting local Wi-Fi URL..." />
+          </div>
+          <button id="copyWifiUrlBtn" class="btn btn-secondary" type="button">Copy URL</button>
+        </div>
+        <p id="wifiAppNote" class="hint" style="margin:6px 0 0 0;">
+          Open this link in iPhone Safari on the same Wi-Fi → tap Share → Add to Home Screen. It connects directly to port 8000 here.
+        </p>
+      </div>
+
       <div class="settings-footer">
         <div class="row-actions">
           <button id="settingsScanOlderBtn" class="btn btn-ghost btn-sm" type="button">Scan Older Messages</button>
@@ -278,6 +299,6 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
-  <script src="/static/app.js?v=4"></script>
+  <script src="/static/app.js?v=5"></script>
 </body>
 </html>

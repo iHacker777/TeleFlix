@@ -343,13 +343,31 @@ async function openSettingsModal() {
   state.settingsSelectedIds = new Set(currentIds);
 
   try {
-    const [hubState] = await Promise.all([apiFetch("/api/hub/state"), fetchAllChats()]);
+    const [hubState, , netInfo] = await Promise.all([
+      apiFetch("/api/hub/state"),
+      fetchAllChats(),
+      apiFetch("/api/network-info").catch(() => null),
+    ]);
     state.hubState = hubState;
     const tmdbStatus = hubState.tmdb_configured ? "TMDB active" : "TMDB not set";
     const ffmpegStatus = hubState.ffmpeg_available
       ? "ffmpeg frame extraction active"
       : "ffmpeg not installed (run 'brew install ffmpeg' to extract frames from files without thumbnails)";
     el("previewStatusNote").textContent = `Preview engines: ${tmdbStatus} • Adjacent Telegram posters active • ${ffmpegStatus}`;
+
+    if (netInfo?.recommended_url) {
+      el("wifiAppUrlInput").value = netInfo.recommended_url;
+      const altParts = [];
+      if (netInfo.mdns_url && netInfo.mdns_url !== netInfo.recommended_url) {
+        altParts.push(`Hostname: ${netInfo.mdns_url}`);
+      }
+      if (netInfo.lan_url && netInfo.lan_url !== netInfo.recommended_url) {
+        altParts.push(`Direct IP: ${netInfo.lan_url}`);
+      }
+      const altInfo = altParts.length ? ` (${altParts.join(" • ")})` : "";
+      el("wifiAppNote").textContent =
+        `Open in iPhone Safari on the same Wi-Fi → Share → Add to Home Screen${altInfo}.`;
+    }
 
     renderSourcePicker({
       gridId: "settingsChatGrid",
@@ -1283,6 +1301,17 @@ el("settingsTypeFilters").addEventListener("click", (e) => {
     selectedSet: state.settingsSelectedIds,
     submitBtnId: null,
   });
+});
+
+el("copyWifiUrlBtn").addEventListener("click", async () => {
+  const url = el("wifiAppUrlInput").value.trim();
+  if (!url) return;
+  try {
+    await copyToClipboard(url);
+    showToast("Wi-Fi PWA URL copied — open it in Safari on your phone!");
+  } catch {
+    showToast("Select and copy the Wi-Fi URL manually.");
+  }
 });
 
 el("saveTmdbBtn").addEventListener("click", async () => {

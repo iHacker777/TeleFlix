@@ -283,3 +283,31 @@ async def test_open_in_local_vlc_endpoint(tmp_path: Path, monkeypatch: pytest.Mo
         assert launched == [
             ("open", "-a", "/Applications/VLC.app", "http://127.0.0.1:8000/stream/-1000000000200/10/clip.mp4?token=secret123")
         ]
+
+
+@pytest.mark.asyncio
+async def test_network_info_and_pwa_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    app, _ = _build_test_app(tmp_path, b"hello")
+    monkeypatch.setattr("app.routers.health._detect_lan_ipv4", lambda: "192.168.1.42")
+    monkeypatch.setattr("app.routers.health._detect_mdns_hostname", lambda: "My-Mac.local")
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8000") as client:
+        info = await client.get("/api/network-info")
+        assert info.status_code == 200
+        body = info.json()
+        assert body["port"] == 8000
+        assert body["lan_ip"] == "192.168.1.42"
+        assert body["lan_url"] == "http://192.168.1.42:8000"
+        assert body["mdns_url"] == "http://My-Mac.local:8000"
+        assert body["recommended_url"] in {"http://My-Mac.local:8000", "http://192.168.1.42:8000"}
+
+        manifest = await client.get("/static/manifest.json")
+        assert manifest.status_code == 200
+        mj = manifest.json()
+        assert mj["name"] == "TeleFlix"
+        assert mj["display"] == "standalone"
+        assert mj["start_url"] == "/"
+
+        icon = await client.get("/static/icon-192.png")
+        assert icon.status_code == 200
+        assert icon.content[:4] == b"\x89PNG"
