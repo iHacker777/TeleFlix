@@ -113,7 +113,7 @@ irm https://raw.githubusercontent.com/runnerjack007/TeleFlix/main/install.ps1 | 
 **What this does automatically:**
 1. Installs **Git**, **Python 3.13**, and **FFmpeg** via `winget` (if missing).
 2. Clones `TeleFlix` into `%USERPROFILE%\TeleFlix`.
-3. Creates `.venv`, installs dependencies (plus prebuilt `cryptg` wheel when available), and creates `.env`.
+3. Creates `.venv`, installs dependencies (plus prebuilt `cryptg` wheel when available; skipped when Smart App Control is on, since Windows would block it), and creates `.env`.
 4. Starts TeleFlix and opens `http://127.0.0.1:8000` in your browser.
 
 > ▶️ **Next time you want to launch TeleFlix on Windows:** Double-click **`Start TeleFlix.bat`** inside `%USERPROFILE%\TeleFlix` (you can also right-click it → *Create shortcut* on your Desktop).
