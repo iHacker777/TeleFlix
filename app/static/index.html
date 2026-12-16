@@ -12,7 +12,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="apple-touch-icon" sizes="192x192" href="/static/icon-192.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=8" />
+  <link rel="stylesheet" href="/static/styles.css?v=9" />
 </head>
 <body>
   <!-- Top Navigation -->
@@ -43,64 +43,126 @@
     </div>
   </header>
 
-  <!-- 1. Telegram Auth View -->
+  <!-- 1. Telegram sign-in: a guided, step-by-step setup -->
   <main id="authSection" class="center-screen hidden">
     <div class="panel auth-card">
-      <div class="eyebrow">PRIVATE STREAMING SERVER</div>
-      <h1>Sign in to Telegram</h1>
-      <p class="muted">
-        Connect your account once. Your session stays persisted locally so you won't be asked for OTP on restart.
-      </p>
-      <div class="auth-helper-bar">
-        <a
-          id="getTelegramApiBtn"
-          class="btn btn-secondary btn-sm"
-          href="https://my.telegram.org/apps"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          🔑 Get Telegram API ID &amp; Hash (my.telegram.org) ↗
-        </a>
-      </div>
+      <ol id="authSteps" class="auth-steps" aria-label="Sign-in progress">
+        <li data-step="keys"><span>1</span>Telegram keys</li>
+        <li data-step="phone"><span>2</span>Phone number</li>
+        <li data-step="code"><span>3</span>Code</li>
+      </ol>
 
-      <div id="authAlert" class="alert hidden"></div>
+      <div id="authAlert" class="alert hidden" role="alert"></div>
 
-      <form id="startAuthForm" class="stack hidden">
-        <div id="credentialsFields" class="stack">
-          <label class="field">
-            <span>Telegram API ID</span>
-            <input type="number" id="apiIdInput" placeholder="e.g. 12345678" min="1" />
-            <small class="hint">From my.telegram.org/apps (saved locally with restricted permissions)</small>
-          </label>
-          <label class="field">
-            <span>Telegram API Hash</span>
-            <input type="password" id="apiHashInput" placeholder="32-character hex string" autocomplete="off" />
-          </label>
+      <!-- Step 1: API ID and API Hash from my.telegram.org -->
+      <form id="keysForm" class="stack hidden" novalidate>
+        <div>
+          <h1>Connect TeleFlix to Telegram</h1>
+          <p class="muted">
+            TeleFlix needs two codes from Telegram: an <strong>API ID</strong> and an <strong>API Hash</strong>.
+            They're free, take about 2 minutes to get, and you only need them once.
+          </p>
         </div>
+        <ol class="guide-steps">
+          <li>
+            <a
+              id="getTelegramApiBtn"
+              class="btn btn-secondary btn-sm"
+              href="https://my.telegram.org/apps"
+              target="_blank"
+              rel="noopener noreferrer"
+            >Open my.telegram.org ↗</a>
+          </li>
+          <li>Enter your phone number with your country code and click <strong>Next</strong>.</li>
+          <li>Telegram sends a code to your <strong>Telegram app</strong> (not by SMS). Enter it on the website and click <strong>Sign In</strong>.</li>
+          <li>Click <strong>API development tools</strong>.</li>
+          <li>If you see a form, type <strong>TeleFlix</strong> as the App title and <strong>teleflix</strong> as the Short name, choose <strong>Desktop</strong>, and click <strong>Create application</strong>.</li>
+          <li>Copy <strong>App api_id</strong> and <strong>App api_hash</strong> into the boxes below.</li>
+        </ol>
         <label class="field">
-          <span>Phone Number (International Format)</span>
-          <input type="tel" id="phoneInput" placeholder="+15551234567" required />
+          <span>API ID</span>
+          <input type="text" id="apiIdInput" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Numbers only, for example 1234567" />
+          <small id="apiIdError" class="field-error hidden"></small>
         </label>
-        <button id="sendCodeBtn" type="submit" class="btn btn-primary btn-lg">Send Verification Code</button>
+        <label class="field">
+          <span>API Hash</span>
+          <input type="text" id="apiHashInput" autocomplete="off" spellcheck="false" placeholder="32 letters and numbers" />
+          <small id="apiHashError" class="field-error hidden"></small>
+        </label>
+        <p class="hint">
+          Tip: you can copy the whole my.telegram.org page (Ctrl+A, then Ctrl+C) and paste it into either box.
+          TeleFlix finds both codes for you.
+        </p>
+        <button id="keysContinueBtn" type="submit" class="btn btn-primary btn-lg">Continue</button>
+        <details class="help-box">
+          <summary>my.telegram.org shows "ERROR" or doesn't send a code?</summary>
+          <ul>
+            <li>Turn off any VPN or proxy, then try again.</li>
+            <li>Try another browser, like Edge or Chrome, with ad blockers turned off.</li>
+            <li>Don't put the word "Telegram" in the App title.</li>
+            <li>Still failing? Wait a few hours. Telegram sometimes limits new apps for a while.</li>
+          </ul>
+        </details>
+        <p class="hint">Your keys stay on this computer. TeleFlix uses them only to talk to Telegram.</p>
       </form>
 
-      <form id="verifyCodeForm" class="stack hidden">
+      <!-- Step 2: phone number -->
+      <form id="startAuthForm" class="stack hidden" novalidate>
+        <div>
+          <h1>What's your phone number?</h1>
+          <p class="muted">Use the number of your Telegram account. Telegram will send it a login code.</p>
+        </div>
         <label class="field">
-          <span>Verification Code (OTP)</span>
-          <input type="text" id="otpInput" placeholder="Enter code from Telegram" autocomplete="one-time-code" required />
+          <span>Phone number</span>
+          <input type="tel" id="phoneInput" autocomplete="tel" placeholder="+1 555 123 4567" />
+          <small class="hint">Start with + and your country code, for example +1 for the USA, +44 for the UK or +91 for India.</small>
+          <small id="phoneError" class="field-error hidden"></small>
         </label>
+        <button id="sendCodeBtn" type="submit" class="btn btn-primary btn-lg">Send me a code</button>
+        <button id="changeKeysBtn" type="button" class="link-btn">Change API ID / API Hash</button>
+      </form>
+
+      <!-- Step 3: login code -->
+      <form id="verifyCodeForm" class="stack hidden" novalidate>
+        <div>
+          <h1>Enter the code from Telegram</h1>
+          <p id="codeSentText" class="muted"></p>
+        </div>
+        <label class="field">
+          <span>Login code</span>
+          <input type="text" id="otpInput" class="code-input" inputmode="numeric" autocomplete="one-time-code" placeholder="12345" maxlength="12" />
+          <small id="otpError" class="field-error hidden"></small>
+        </label>
+        <button id="verifyCodeBtn" type="submit" class="btn btn-primary btn-lg">Sign in</button>
         <div class="row-actions">
-          <button id="verifyCodeBtn" type="submit" class="btn btn-primary">Verify Code</button>
-          <button type="button" id="restartAuthBtn" class="btn btn-secondary">Use Another Number</button>
+          <button type="button" id="resendCodeBtn" class="btn btn-ghost btn-sm">Send a new code</button>
+          <button type="button" id="restartAuthBtn" class="btn btn-ghost btn-sm">Use a different number</button>
         </div>
+        <p class="hint">
+          Telegram's message says not to share this code. Typing it here is safe: TeleFlix runs on your computer and
+          signs in to Telegram directly. Never give the code to a person.
+        </p>
       </form>
 
-      <form id="verifyPasswordForm" class="stack hidden">
-        <label class="field">
-          <span>Two-Step Verification Password</span>
-          <input type="password" id="passwordInput" placeholder="Enter your 2FA password" required />
-        </label>
-        <button id="verifyPasswordBtn" type="submit" class="btn btn-primary btn-lg">Unlock Account</button>
+      <!-- Step 3b: Two-Step Verification password (only if the account has one) -->
+      <form id="verifyPasswordForm" class="stack hidden" novalidate>
+        <div>
+          <h1>Enter your Telegram password</h1>
+          <p class="muted">
+            Your account has an extra password (Two-Step Verification). It's the password you chose in Telegram,
+            not the login code.
+          </p>
+        </div>
+        <div class="field">
+          <label for="passwordInput">Password</label>
+          <div class="password-wrap">
+            <input type="password" id="passwordInput" autocomplete="current-password" />
+            <button type="button" id="togglePasswordBtn" class="btn btn-ghost btn-sm">Show</button>
+          </div>
+          <small id="passwordError" class="field-error hidden"></small>
+        </div>
+        <button id="verifyPasswordBtn" type="submit" class="btn btn-primary btn-lg">Unlock</button>
+        <p class="hint">Forgot it? In the Telegram app, open Settings → Privacy and Security → Two-Step Verification.</p>
       </form>
     </div>
   </main>
@@ -108,10 +170,12 @@
   <!-- 2. One-Time Source Setup Screen (after OTP/2FA) -->
   <main id="setupSection" class="center-screen hidden">
     <div class="panel setup-card">
-      <div class="eyebrow">ONE-TIME SETUP</div>
-      <h1>Choose Your TeleFlix Sources</h1>
+      <div class="eyebrow">LAST STEP</div>
+      <h1>Where are your videos?</h1>
       <p class="muted">
-        Select the private Telegram channels, groups, personal chats, or Saved Messages where you store your movies and videos. You can add, remove, or switch these anytime in <strong>Channels</strong> settings.
+        Pick the Telegram channels, groups or chats that have your movies and videos, then click
+        <strong>Build My TeleFlix</strong>. TeleFlix shows everything from them in one place. You can change this
+        anytime under <strong>⚙ Channels</strong>.
       </p>
 
       <div id="setupAlert" class="alert hidden"></div>
@@ -339,6 +403,6 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/app.js?v=9"></script>
 </body>
 </html>

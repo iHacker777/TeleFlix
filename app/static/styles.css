@@ -172,10 +172,6 @@ body {
   flex-shrink: 0;
 }
 
-.auth-helper-bar {
-  margin-bottom: 16px;
-}
-
 .btn-lg {
   padding: 12px 20px;
   font-size: 0.95rem;
@@ -329,7 +325,136 @@ input:focus,
 
 .auth-card {
   width: 100%;
-  max-width: 460px;
+  max-width: 540px;
+}
+
+/* Guided sign-in: progress, instructions, field errors */
+.auth-steps {
+  list-style: none;
+  display: flex;
+  gap: 8px;
+  padding: 0;
+  margin: 0 0 20px 0;
+}
+
+.auth-steps li {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 3px solid var(--border);
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.auth-steps li span {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.auth-steps li.is-active {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--brand);
+}
+
+.auth-steps li.is-active span {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+
+.auth-steps li.is-done {
+  color: var(--text);
+  border-bottom-color: var(--success);
+}
+
+.auth-steps li.is-done span {
+  background: var(--success);
+  border-color: var(--success);
+  color: #0b0b0f;
+}
+
+.auth-card p {
+  margin: 0;
+}
+
+.guide-steps {
+  margin: 0;
+  padding-left: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.guide-steps li::marker {
+  color: var(--brand);
+  font-weight: 700;
+}
+
+.field-error {
+  color: #fca5a5;
+  font-size: 0.8rem;
+}
+
+input.has-error {
+  border-color: #f87171;
+}
+
+.link-btn {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #93c5fd;
+  font: inherit;
+  font-size: 0.85rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.help-box {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 0.85rem;
+}
+
+.help-box summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.help-box ul {
+  margin: 8px 0 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.code-input {
+  font-size: 1.4rem;
+  letter-spacing: 0.3em;
+  text-align: center;
+}
+
+.password-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .auth-card h1,
