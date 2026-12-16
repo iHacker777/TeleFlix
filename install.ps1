@@ -102,12 +102,30 @@ if (-not (Test-Path $VenvPython)) {
 & $VenvPython -m pip install -e $ProjectDir
 if ($LASTEXITCODE -ne 0) { throw "Failed to install TeleFlix Python dependencies." }
 
-# Best-effort C-accelerated Telegram decryption (uses prebuilt wheel when available)
-$PrevErrPref = $ErrorActionPreference
-$ErrorActionPreference = "Continue"
-& $VenvPython -m pip install --only-binary :all: cryptg 2>$null | Out-Null
-$ErrorActionPreference = $PrevErrPref
-$global:LASTEXITCODE = 0
+# Best-effort C-accelerated Telegram decryption (uses prebuilt wheel when available).
+# Windows Smart App Control blocks cryptg's unsigned binary and shows a "Part of this
+# app has been blocked" notice every time TeleFlix starts, so skip it there. TeleFlix
+# then decrypts with the OpenSSL bundled with Python (app/services/crypto_accel.py).
+function Get-SmartAppControlState {
+    # 0 = Off, 1 = On, 2 = Evaluation (Windows may turn it On later); $null if unknown
+    try {
+        $policy = Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy" -Name "VerifiedAndReputablePolicyState" -ErrorAction Stop
+        return [int]$policy.VerifiedAndReputablePolicyState
+    } catch {
+        return $null
+    }
+}
+
+$SacState = Get-SmartAppControlState
+if ($SacState -eq 1 -or $SacState -eq 2) {
+    Write-Host "Smart App Control is active: skipping cryptg (Windows would block it). TeleFlix will use Python's built-in OpenSSL instead." -ForegroundColor Yellow
+} else {
+    $PrevErrPref = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & $VenvPython -m pip install --only-binary :all: cryptg 2>$null | Out-Null
+    $ErrorActionPreference = $PrevErrPref
+    $global:LASTEXITCODE = 0
+}
 
 $EnvFile = Join-Path $ProjectDir ".env"
 $EnvExample = Join-Path $ProjectDir ".env.example"

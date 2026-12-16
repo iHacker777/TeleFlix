@@ -12,7 +12,7 @@
   - Quitting the app (`Cmd + Q` or `✕`) automatically stops the background server.
 - ⚡ **Fast MTProto Streaming Engine:**
   - HTTP `Range` (`206 Partial Content`) streaming via Telethon `iter_download` with 4 KiB-aligned offsets and automatic `file_reference` refresh.
-  - **In-memory header/tail LRU cache** + **async read-ahead buffer** + optional **`cryptg`** C-decryption for instant startup and snappy seeking in both browser and VLC.
+  - **In-memory header/tail LRU cache** + **async read-ahead buffer** + fast native decryption (optional **`cryptg`**, or Python's built-in OpenSSL automatically on Windows) for instant startup and snappy seeking in both browser and VLC.
 - 🎧 **Built-In Player with Multi-Audio, Subtitles & Resume:**
   - Direct playback for `.mp4` / `.mov`, and **on-demand FFmpeg HLS** for `.mkv` files with surround audio (`EAC3`, `DD+5.1`, `DTS`, `AC3`).
   - Hardware-accelerated encoding auto-detection (**Apple VideoToolbox** on macOS; **NVIDIA NVENC / Intel QSV / AMD AMF** on Windows with fast `libx264` fallback).
@@ -113,7 +113,7 @@ irm https://raw.githubusercontent.com/runnerjack007/TeleFlix/main/install.ps1 | 
 **What this does automatically:**
 1. Installs **Git**, **Python 3.13**, and **FFmpeg** via `winget` (if missing).
 2. Clones `TeleFlix` into `%USERPROFILE%\TeleFlix`.
-3. Creates `.venv`, installs dependencies (plus prebuilt `cryptg` wheel when available), and creates `.env`.
+3. Creates `.venv`, installs dependencies (plus prebuilt `cryptg` wheel when available; skipped when Smart App Control is on, since Windows would block it), and creates `.env`.
 4. Starts TeleFlix and opens `http://127.0.0.1:8000` in your browser.
 
 > ▶️ **Next time you want to launch TeleFlix on Windows:** Double-click **`Start TeleFlix.bat`** inside `%USERPROFILE%\TeleFlix` (you can also right-click it → *Create shortcut* on your Desktop).
@@ -192,6 +192,8 @@ Your Telegram session, watch progress, watchlist, and `.env` live inside `data/`
   Right-click `/Applications/TeleFlix.app` → **Open** → **Open** (only needed once).
 - **📜 Windows PowerShell says running scripts is disabled (`ExecutionPolicy`):**  
   Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` in PowerShell, or double-click **`Start TeleFlix.bat`**.
+- **🛡️ Windows Security says "Part of this app has been blocked" (`cryptg…pyd` or `rustc.exe`):**  
+  Smart App Control blocks unsigned code, and TeleFlix needs neither file. Run `.venv\Scripts\python.exe -m pip uninstall cryptg`, and TeleFlix will use Python's built-in OpenSSL instead; the server log then shows `Telegram decryption backend: OpenSSL …`. The `rustc.exe` notice comes from pip checking for a Rust compiler during installs, and it's harmless.
 - **📶 Phone cannot reach TeleFlix over Wi-Fi:**  
   Ensure both devices are on the same Wi-Fi network, allow Python/`uvicorn` through **macOS Firewall** (*System Settings → Network → Firewall*) or **Windows Defender Firewall** (*Private network*), and allow **Local Network** permission on iPhone Safari when prompted.
 - **📄 Logs (macOS):**  
