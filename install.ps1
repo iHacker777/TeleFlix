@@ -107,6 +107,10 @@ $TeleFlixSetupResult = & {
         return (@($arguments | Where-Object { $_ -match '^[-/](c|co|com|comm|comma|comman|command|e|ec|encodedcommand)$' }).Count -gt 0)
     }
 
+    function Test-HasRust([string]$Folder) {
+        try { return (Test-Path -LiteralPath (Join-Path $Folder "rustc.exe")) } catch { return $false }
+    }
+
     function Test-Administrator {
         $principal = New-Object Security.Principal.WindowsPrincipal ([Security.Principal.WindowsIdentity]::GetCurrent())
         return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -441,10 +445,6 @@ $TeleFlixSetupResult = & {
                 throw (New-SetupError "Python couldn't create TeleFlix's environment (error code $code)." "Restart your PC, then run the install command again.")
             }
         }
-        # pip asks the Rust compiler for its version whenever Rust is on PATH, and Smart App Control
-        # blocks the unsigned compiler with a "Part of this app has been blocked" notice. TeleFlix's
-        # packages come prebuilt, so they never need Rust. (PATH is restored when setup ends.)
-        $env:Path = (($env:Path -split ";") | Where-Object { $_ -and ($_ -notmatch "\\\.cargo\\bin\\?$") }) -join ";"
         $pipOptions = @("--disable-pip-version-check", "--no-input", "--progress-bar", "off")
         [void](Invoke-Logged $venvPython (@("-m", "pip", "install", "--upgrade", "pip") + $pipOptions) "Updating Python's package installer")
         $requirements = Join-Path $InstallDir "requirements.txt"
@@ -518,6 +518,11 @@ $TeleFlixSetupResult = & {
         Set-Content -LiteralPath $LogFile -Value "TeleFlix setup log" -Encoding UTF8 -ErrorAction SilentlyContinue
         Write-Log ("PowerShell {0}, Windows {1}, repository {2} ({3})" -f $PSVersionTable.PSVersion, [Environment]::OSVersion.Version, $Repo, $Branch)
         New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
+        # pip, including the copy that sets up a new Python environment, asks the Rust compiler for
+        # its version whenever Rust is on PATH, and Smart App Control blocks the unsigned compiler
+        # with a "Part of this app has been blocked" notice. TeleFlix's packages come prebuilt, so
+        # setup never needs Rust. PATH is restored when setup ends.
+        $env:Path = (($env:Path -split ";") | Where-Object { $_ -and -not (Test-HasRust $_) }) -join ";"
 
         Write-Host ""
         Write-Host "  TeleFlix setup" -ForegroundColor White
