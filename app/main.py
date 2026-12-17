@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings
-from app.routers import auth, chats, health, hls, hub, stream
+from app.routers import auth, chats, health, hls, hub, mobile, stream
 from app.services.bot_search import BotSearchService
 from app.services.cache import MediaMetadataCache, ThumbnailCache
 from app.services.crypto_accel import PURE_PYTHON, install_openssl_ige
@@ -19,8 +19,10 @@ from app.services.hls_manager import HlsManager
 from app.services.hub_store import HubStore
 from app.services.hub_sync import HubSyncService
 from app.services.media_library import MediaLibraryService, MediaNotFoundError
+from app.services.phone_access import PhoneAccess
 from app.services.preview_extractor import PreviewExtractor
 from app.services.streamer import TelegramVideoStreamer
+from app.services.tailscale import TailscaleService
 from app.services.telegram_client import TelegramAuthError, TelegramSessionManager
 
 logger = logging.getLogger(__name__)
@@ -116,6 +118,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.bot_search = bot_search
     app.state.media_library = media_library
     app.state.streamer = streamer
+    app.state.phone_access = PhoneAccess(cfg)
+    app.state.tailscale = TailscaleService()
 
     app.add_middleware(
         CORSMiddleware,
@@ -140,6 +144,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(hub.router)
     app.include_router(hls.router)
     app.include_router(stream.router)
+    app.include_router(mobile.router)
 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -150,6 +155,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if request.url.path == "/" or request.url.path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         return response
+
+    @app.middleware("http")
+    async def notice_phones(request: Request, call_next):
+        # Lets the "Watch on your phone" window say when a phone has connected.
+        server = request.scope.get("server")
+        request.app.state.phone_access.visitors.record(
+            request.client.host if request.client else None,
+            server[0] if server else None,
+            request.headers.get("user-agent"),
+        )
+        return await call_next(request)
 
     @app.get("/", include_in_schema=False)
     async def serve_index() -> FileResponse:

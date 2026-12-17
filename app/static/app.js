@@ -31,12 +31,164 @@ const state = {
 
 const el = (id) => document.getElementById(id);
 
+const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+const prefersReducedMotion = () => reducedMotionQuery.matches;
+
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function iconSvg(name) {
+  return `<svg class="icon" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+}
+
+// Set a button's icon and text. While the button shows a spinner, the new label is used when it stops.
+function setLabel(btn, icon, text) {
+  if (!btn) return;
+  const html = `${icon ? iconSvg(icon) : ""}<span>${escapeHtml(text)}</span>`;
+  if (btn.classList.contains("is-loading")) btn.dataset.origHtml = html;
+  else btn.innerHTML = html;
+}
+
+// Play a short entrance animation (Web Animations API). Skipped when Reduce Motion is on.
+function animateIn(node, keyframes, options = {}) {
+  if (!node || prefersReducedMotion() || typeof node.animate !== "function") return null;
+  return node.animate(keyframes, { duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "backwards", ...options });
+}
+
+const FADE_UP = [
+  { opacity: 0, transform: "translateY(10px)" },
+  { opacity: 1, transform: "none" },
+];
+
 function showToast(msg) {
   const toast = el("toast");
   toast.textContent = msg;
   toast.classList.remove("hidden");
+  toast.classList.remove("is-visible");
+  void toast.offsetWidth; // restart the entrance
+  toast.classList.add("is-visible");
   clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => toast.classList.add("hidden"), 2800);
+  showToast._timer = setTimeout(() => toast.classList.remove("is-visible"), 2800);
+}
+
+/* ---------- Sheets (dialogs) ---------- */
+
+const openSheets = [];
+const sheetCloseHandlers = {};
+
+// Safari doesn't focus a button when it's clicked, so remember what was clicked last:
+// closing a sheet gives focus back to whatever opened it.
+let lastActivated = null;
+let lastActivatedAt = 0;
+document.addEventListener(
+  "click",
+  (e) => {
+    lastActivated = e.target instanceof Element ? e.target.closest("a[href], button, [tabindex]") : null;
+    lastActivatedAt = performance.now();
+  },
+  true,
+);
+
+function openSheet(id) {
+  const backdrop = el(id);
+  if (!backdrop) return;
+  const alreadyOpen = !backdrop.classList.contains("hidden") && !backdrop.classList.contains("is-closing");
+  if (alreadyOpen) return;
+  clearTimeout(backdrop._closeTimer);
+  const clickedJustNow = lastActivated && performance.now() - lastActivatedAt < 3000;
+  backdrop._returnFocus = clickedJustNow ? lastActivated : document.activeElement;
+  backdrop.classList.remove("hidden", "is-closing");
+  void backdrop.offsetWidth; // start the transition from the closed position
+  backdrop.classList.add("is-open");
+  if (!openSheets.includes(id)) openSheets.push(id);
+  document.documentElement.classList.add("sheet-open");
+  const sheet = backdrop.querySelector(".sheet");
+  requestAnimationFrame(() => sheet?.focus({ preventScroll: true }));
+}
+
+function closeSheet(id) {
+  const backdrop = el(id);
+  if (!backdrop || backdrop.classList.contains("hidden")) return;
+  backdrop.classList.remove("is-open");
+  backdrop.classList.add("is-closing");
+  const idx = openSheets.indexOf(id);
+  if (idx >= 0) openSheets.splice(idx, 1);
+  if (!openSheets.length) document.documentElement.classList.remove("sheet-open");
+  clearTimeout(backdrop._closeTimer);
+  backdrop._closeTimer = setTimeout(() => {
+    backdrop.classList.add("hidden");
+    backdrop.classList.remove("is-closing");
+  }, prefersReducedMotion() ? 0 : 240);
+  const back = backdrop._returnFocus;
+  if (back && document.contains(back) && typeof back.focus === "function") back.focus({ preventScroll: true });
+}
+
+function requestCloseSheet(id) {
+  if (sheetCloseHandlers[id]) sheetCloseHandlers[id]();
+  else closeSheet(id);
+}
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, video[controls], [tabindex]:not([tabindex="-1"])';
+
+document.addEventListener("keydown", (e) => {
+  if (!openSheets.length) return;
+  const topId = openSheets[openSheets.length - 1];
+  if (e.key === "Escape") {
+    e.preventDefault();
+    requestCloseSheet(topId);
+    return;
+  }
+  if (e.key !== "Tab") return;
+  // Keep keyboard focus inside the open sheet.
+  const sheet = el(topId).querySelector(".sheet");
+  const items = Array.from(sheet.querySelectorAll(FOCUSABLE)).filter((n) => n.offsetParent !== null);
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === sheet)) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+});
+
+// On phones, pull a sheet down by its header to close it.
+function enableSheetDrag(id) {
+  const backdrop = el(id);
+  const sheet = backdrop?.querySelector(".sheet");
+  const handle = sheet?.querySelector(".sheet-header");
+  if (!handle) return;
+  const phone = window.matchMedia("(max-width: 760px)");
+  let startY = null;
+  let dy = 0;
+  handle.addEventListener("pointerdown", (e) => {
+    if (!phone.matches || e.pointerType === "mouse" || e.target.closest("button, a, input, select")) return;
+    startY = e.clientY;
+    dy = 0;
+    sheet.classList.add("is-dragging");
+    handle.setPointerCapture(e.pointerId);
+  });
+  handle.addEventListener("pointermove", (e) => {
+    if (startY === null) return;
+    dy = Math.max(0, e.clientY - startY);
+    sheet.style.transform = `translateY(${dy}px)`;
+  });
+  const end = () => {
+    if (startY === null) return;
+    startY = null;
+    sheet.classList.remove("is-dragging");
+    sheet.style.transform = "";
+    if (dy > 110) requestCloseSheet(id);
+  };
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
 }
 
 function setButtonLoading(btn, loading, loadingText = "Loading…") {
@@ -93,12 +245,42 @@ function formatBytes(bytes) {
 
 function formatDuration(seconds) {
   if (!Number.isFinite(seconds) || seconds <= 0) return "";
-  const total = Math.floor(seconds);
+  const total = Math.round(seconds);
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m ${s}s`;
+  if (h > 0) return m ? `${h}h ${m}m` : `${h}h`;
+  if (m > 0) return `${m}m`;
+  return `${total}s`;
+}
+
+// "1080p" stays as written; "4k" becomes "4K".
+function formatQuality(quality) {
+  const text = String(quality || "").trim();
+  return /^\d{3,4}p$/i.test(text) ? text.toLowerCase() : text.toUpperCase();
+}
+
+const VIDEO_FORMATS = {
+  "video/x-matroska": "MKV",
+  "video/mp4": "MP4",
+  "video/x-m4v": "M4V",
+  "video/webm": "WebM",
+  "video/quicktime": "MOV",
+  "video/x-msvideo": "AVI",
+  "video/mp2t": "MPEG-TS",
+  "video/mpeg": "MPEG",
+  "video/x-ms-wmv": "WMV",
+  "video/x-flv": "FLV",
+  "video/3gpp": "3GP",
+};
+
+// A short file-type name people recognise (MKV, MP4) instead of a MIME type.
+function formatName(item) {
+  const mime = String(item.resolved_mime_type || item.mime_type || "").toLowerCase();
+  if (VIDEO_FORMATS[mime]) return VIDEO_FORMATS[mime];
+  const name = String(item.file_name || "");
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 ? name.slice(dot + 1) : "";
+  return ext && ext.length <= 5 ? ext.toUpperCase() : "";
 }
 
 function formatClock(seconds) {
@@ -220,9 +402,18 @@ function setAlert(boxId, message = "") {
 }
 
 function showView(viewName) {
+  const changed = state.currentView !== viewName;
+  const animate = changed && Boolean(state.currentView);
+  state.currentView = viewName;
   el("authSection").classList.toggle("hidden", viewName !== "auth");
   el("setupSection").classList.toggle("hidden", viewName !== "setup");
   el("hubSection").classList.toggle("hidden", viewName !== "hub");
+  if (animate) {
+    animateIn(el(`${viewName}Section`), [
+      { opacity: 0, transform: "translateY(14px) scale(0.99)" },
+      { opacity: 1, transform: "none" },
+    ], { duration: 420 });
+  }
 
   const isHub = viewName === "hub";
   el("hubNavLinks").classList.toggle("hidden", !isHub);
@@ -242,11 +433,38 @@ function renderAuthBar(auth) {
     userBadge.textContent = name;
     userBadge.classList.remove("hidden");
     logoutBtn.classList.remove("hidden");
+    const initialSource = (auth.user?.first_name || auth.user?.username || name).replace(/^@/, "");
+    el("accountInitial").textContent = (Array.from(initialSource)[0] || "T").toUpperCase();
+    el("accountBtn").classList.remove("hidden");
   } else {
     userBadge.classList.add("hidden");
     logoutBtn.classList.add("hidden");
+    el("accountBtn").classList.add("hidden");
+    setAccountMenu(false);
   }
 }
+
+function setAccountMenu(open) {
+  el("accountMenu").classList.toggle("hidden", !open);
+  el("accountBtn").setAttribute("aria-expanded", String(open));
+  if (open) el("logoutBtn").focus({ preventScroll: true });
+}
+
+el("accountBtn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  setAccountMenu(el("accountMenu").classList.contains("hidden"));
+});
+
+document.addEventListener("click", (e) => {
+  if (!el("accountMenu").classList.contains("hidden") && !e.target.closest(".account")) setAccountMenu(false);
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !el("accountMenu").classList.contains("hidden")) {
+    setAccountMenu(false);
+    el("accountBtn").focus();
+  }
+});
 
 /* ---------- Guided Telegram sign-in ---------- */
 
@@ -280,9 +498,21 @@ function setFieldError(errorId, inputId, message = "") {
   el(inputId)?.classList.toggle("has-error", Boolean(message));
 }
 
+const AUTH_ORDER = ["keys", "phone", "code", "password"];
+
 function setAuthStep(step) {
+  const previous = state.authStep;
   for (const [name, formId] of Object.entries(AUTH_FORMS)) {
     el(formId).classList.toggle("hidden", name !== step);
+  }
+  // Slide the new step in from the side it comes from.
+  if (previous && previous !== step && !prefersReducedMotion()) {
+    const form = el(AUTH_FORMS[step]);
+    const forward = AUTH_ORDER.indexOf(step) > AUTH_ORDER.indexOf(previous);
+    form.classList.remove("slide-forward", "slide-back");
+    void form.offsetWidth;
+    form.classList.add(forward ? "slide-forward" : "slide-back");
+    form.addEventListener("animationend", () => form.classList.remove("slide-forward", "slide-back"), { once: true });
   }
   const activeIdx = step === "password" ? 2 : ["keys", "phone", "code"].indexOf(step);
   document.querySelectorAll("#authSteps li").forEach((li, idx) => {
@@ -465,6 +695,14 @@ async function fetchAllChats() {
   state.allChats = all;
 }
 
+const CHAT_KINDS = {
+  channel: "Channel",
+  group: "Group",
+  supergroup: "Group",
+  private: "Private chat",
+  saved: "Only you can see it",
+};
+
 function renderSourcePicker({ gridId, countId, searchText, filterType, selectedSet, submitBtnId }) {
   const grid = el(gridId);
   grid.innerHTML = "";
@@ -480,6 +718,11 @@ function renderSourcePicker({ gridId, countId, searchText, filterType, selectedS
     return true;
   });
 
+  const updateCount = () => {
+    el(countId).textContent = selectedSet.size === 1 ? "1 selected" : `${selectedSet.size} selected`;
+    if (submitBtnId) el(submitBtnId).disabled = selectedSet.size === 0;
+  };
+
   if (filtered.length === 0) {
     const empty = document.createElement("p");
     empty.className = "muted small";
@@ -487,18 +730,25 @@ function renderSourcePicker({ gridId, countId, searchText, filterType, selectedS
     grid.appendChild(empty);
   } else {
     for (const chat of filtered) {
-      const card = document.createElement("div");
+      // A real checkbox for keyboards and screen readers; it changes in place, so focus stays put.
+      const card = document.createElement("button");
+      card.type = "button";
+      card.setAttribute("role", "checkbox");
       const isSelected = selectedSet.has(chat.id);
+      card.setAttribute("aria-checked", String(isSelected));
       card.className = `source-card${isSelected ? " selected" : ""}`;
       card.onclick = () => {
-        if (selectedSet.has(chat.id)) selectedSet.delete(chat.id);
-        else selectedSet.add(chat.id);
-        renderSourcePicker({ gridId, countId, searchText, filterType, selectedSet, submitBtnId });
+        const nowSelected = !selectedSet.has(chat.id);
+        if (nowSelected) selectedSet.add(chat.id);
+        else selectedSet.delete(chat.id);
+        card.classList.toggle("selected", nowSelected);
+        card.setAttribute("aria-checked", String(nowSelected));
+        updateCount();
       };
 
       const check = document.createElement("span");
       check.className = "source-check";
-      check.textContent = isSelected ? "✓" : "";
+      check.setAttribute("aria-hidden", "true");
 
       const info = document.createElement("div");
       info.className = "source-info";
@@ -509,7 +759,8 @@ function renderSourcePicker({ gridId, countId, searchText, filterType, selectedS
 
       const sub = document.createElement("div");
       sub.className = "source-sub";
-      sub.textContent = chat.username ? `${chat.chat_type} • @${chat.username}` : chat.chat_type;
+      const kind = CHAT_KINDS[chat.chat_type] || "Chat";
+      sub.textContent = chat.username ? `${kind} • @${chat.username}` : kind;
 
       info.appendChild(title);
       info.appendChild(sub);
@@ -519,10 +770,7 @@ function renderSourcePicker({ gridId, countId, searchText, filterType, selectedS
     }
   }
 
-  el(countId).textContent = `${selectedSet.size} source(s) selected`;
-  if (submitBtnId) {
-    el(submitBtnId).disabled = selectedSet.size === 0;
-  }
+  updateCount();
 }
 
 async function openOnboardingSetup() {
@@ -547,7 +795,7 @@ async function openOnboardingSetup() {
 
 async function openSettingsModal() {
   setAlert("settingsAlert", "");
-  el("settingsModal").classList.remove("hidden");
+  openSheet("settingsModal");
   el("settingsChatGrid").innerHTML = `<p class="muted small">Loading channels & chats...</p>`;
   const currentIds = (state.library?.sources || state.hubState?.sources || []).map((s) => s.chat_id);
   state.settingsSelectedIds = new Set(currentIds);
@@ -587,14 +835,41 @@ async function openSettingsModal() {
 
 /* ---------- Netflix TeleFlix Rendering ---------- */
 
+function showLibrarySkeleton() {
+  const rows = el("hubRowsContainer");
+  if (state.library || rows.childElementCount) return;
+  const row = '<div class="skeleton-row" aria-hidden="true">' + '<div class="skeleton-card"></div>'.repeat(6) + "</div>";
+  rows.innerHTML = row + row;
+}
+
+// Cards glide in when what's shown changes (first load, Home / My List, a filter or a search).
+function animateCards(container) {
+  const key = `${state.navMode}|${state.filterChatId}|${state.searchQuery.trim()}`;
+  if (state.animatedLibraryKey === key) return;
+  state.animatedLibraryKey = key;
+  const groups = container.classList.contains("poster-grid") ? [container] : container.querySelectorAll(".carousel-track");
+  groups.forEach((group, rowIndex) => {
+    Array.from(group.children).slice(0, 10).forEach((card, i) => {
+      animateIn(card, FADE_UP, { duration: 460, delay: Math.min(rowIndex, 4) * 60 + i * 35 });
+    });
+  });
+}
+
 async function loadHubLibrary() {
   showView("hub");
+  showLibrarySkeleton();
   const params = new URLSearchParams();
   if (state.filterChatId) params.set("chat_id", state.filterChatId);
   if (state.searchQuery.trim()) params.set("search", state.searchQuery.trim());
   if (state.navMode === "watchlist") params.set("watchlist_only", "true");
 
-  const data = await apiFetch(`/api/hub/library?${params.toString()}`);
+  let data;
+  try {
+    data = await apiFetch(`/api/hub/library?${params.toString()}`);
+  } catch (err) {
+    if (!state.library) el("hubRowsContainer").innerHTML = "";
+    throw err;
+  }
   state.library = data;
   renderSourceDropdown(data.sources);
   renderHub(data);
@@ -662,7 +937,7 @@ function createMovieCard(item) {
   if (item.quality) {
     const q = document.createElement("span");
     q.className = "card-pill-tl";
-    q.textContent = item.quality.toUpperCase();
+    q.textContent = formatQuality(item.quality);
     poster.appendChild(q);
   }
 
@@ -719,12 +994,21 @@ function renderHero(hero) {
   const heroImg = bestPreviewImage(hero);
   backdrop.style.backgroundImage = heroImg
     ? `url("${heroImg}")`
-    : "linear-gradient(135deg, #2b0b12 0%, #11111a 100%)";
+    : "linear-gradient(135deg, #3a3a3c 0%, #1c1c1e 100%)";
+  const heroKey = `${hero.chat_id}:${hero.message_id}`;
+  if (state.renderedHeroKey !== heroKey) {
+    state.renderedHeroKey = heroKey;
+    animateIn(backdrop, [
+      { opacity: 0, transform: "scale(1.06)" },
+      { opacity: 1, transform: "scale(1.02)" },
+    ], { duration: 700 });
+    animateIn(section.querySelector(".hero-content"), FADE_UP, { duration: 420, delay: 80 });
+  }
 
   const badges = el("heroBadges");
   badges.innerHTML = "";
   const badgeList = [
-    hero.quality ? { text: hero.quality.toUpperCase(), cls: "quality" } : null,
+    hero.quality ? { text: formatQuality(hero.quality), cls: "quality" } : null,
     hero.release_year ? { text: String(hero.release_year), cls: "" } : null,
     hero.tmdb_rating ? { text: `★ ${hero.tmdb_rating}`, cls: "" } : null,
     { text: hero.chat_name, cls: "" },
@@ -743,8 +1027,7 @@ function renderHero(hero) {
     hero.tmdb_genres?.length ? hero.tmdb_genres.slice(0, 3).join(", ") : null,
     formatDuration(hero.duration_seconds),
     formatBytes(hero.file_size),
-    hero.resolved_mime_type,
-    formatDate(hero.upload_date),
+    hero.upload_date ? formatDate(hero.upload_date) : null,
   ].filter(Boolean).join(" • ");
 
   const cap = el("heroCaption");
@@ -756,9 +1039,9 @@ function renderHero(hero) {
     cap.classList.add("hidden");
   }
 
-  el("heroWatchlistBtn").textContent = hero.in_watchlist ? "✓ In My List" : "+ My List";
+  setLabel(el("heroWatchlistBtn"), hero.in_watchlist ? "check" : "plus", hero.in_watchlist ? "In My List" : "My List");
   const heroResume = canResumeItem(hero);
-  el("heroPlayBtn").textContent = heroResume ? `▶ Resume ${formatClock(hero.watch_position_seconds)}` : "▶ Play";
+  setLabel(el("heroPlayBtn"), "play", heroResume ? `Resume ${formatClock(hero.watch_position_seconds)}` : "Play");
   el("heroRestartBtn").classList.toggle("hidden", !heroResume);
   el("heroPlayBtn").onclick = () => openDetailModal(hero, true, false);
   el("heroRestartBtn").onclick = () => openDetailModal(hero, true, true);
@@ -797,6 +1080,7 @@ function renderHub(data) {
       for (const item of data.items) {
         el("hubGrid").appendChild(createMovieCard(item));
       }
+      animateCards(el("hubGrid"));
     }
     return;
   }
@@ -828,6 +1112,7 @@ function renderHub(data) {
     rowEl.appendChild(track);
     rowsContainer.appendChild(rowEl);
   }
+  animateCards(rowsContainer);
 }
 
 /* ---------- Detail Modal & Browser Playback ---------- */
@@ -925,7 +1210,7 @@ function openDetailModal(item, autoPlay = false, startOver = false) {
   if (item.quality) {
     const b = document.createElement("span");
     b.className = "tag-badge quality";
-    b.textContent = item.quality.toUpperCase();
+    b.textContent = formatQuality(item.quality);
     badges.appendChild(b);
   }
   if (item.release_year) {
@@ -946,7 +1231,7 @@ function openDetailModal(item, autoPlay = false, startOver = false) {
   badges.appendChild(srcBadge);
 
   el("modalTitle").textContent = item.clean_title;
-  el("modalWatchlistBtn").textContent = item.in_watchlist ? "✓ In My List" : "+ My List";
+  setLabel(el("modalWatchlistBtn"), item.in_watchlist ? "check" : "plus", item.in_watchlist ? "In My List" : "My List");
 
   if (!item.browser_playable && item.streaming_note) {
     warning.textContent = item.streaming_note;
@@ -965,20 +1250,20 @@ function openDetailModal(item, autoPlay = false, startOver = false) {
 
   const metaGrid = el("modalMetaGrid");
   metaGrid.innerHTML = "";
+  // Plain words, and only what's known.
   const entries = [
-    ["Original File", item.file_name],
-    ["File Size", formatBytes(item.file_size)],
-    ["MIME Type", item.resolved_mime_type],
-    ["Duration", formatDuration(item.duration_seconds) || "Unknown"],
-    ["Resolution", item.width && item.height ? `${item.width}×${item.height}` : "Unknown"],
-    ["Genres", item.tmdb_genres?.length ? item.tmdb_genres.join(", ") : "—"],
-    ["Telegram Msg", `#${item.message_id}`],
-    ["Source Channel", item.chat_name],
-    ["Uploaded", formatDate(item.upload_date)],
-  ];
+    ["Length", formatDuration(item.duration_seconds)],
+    ["Genres", item.tmdb_genres?.length ? item.tmdb_genres.join(", ") : ""],
+    ["Picture", item.width && item.height ? `${item.width} × ${item.height}` : ""],
+    ["Size", item.file_size ? formatBytes(item.file_size) : ""],
+    ["File type", formatName(item)],
+    ["From", item.chat_name],
+    ["Added", item.upload_date ? formatDate(item.upload_date) : ""],
+    ["File name", item.file_name],
+  ].filter(([, val]) => val);
   for (const [label, val] of entries) {
     const div = document.createElement("div");
-    div.className = "detail-meta-item";
+    div.className = label === "File name" ? "detail-meta-item wide" : "detail-meta-item";
     div.innerHTML = `<span></span><strong></strong>`;
     div.querySelector("span").textContent = label;
     div.querySelector("strong").textContent = val;
@@ -999,9 +1284,7 @@ function openDetailModal(item, autoPlay = false, startOver = false) {
   }
 
   const modalResume = canResumeItem(item);
-  el("modalPlayBtn").textContent = modalResume
-    ? `▶ Resume (${formatClock(item.watch_position_seconds)})`
-    : "▶ Play in Browser";
+  setLabel(el("modalPlayBtn"), "play", modalResume ? `Resume ${formatClock(item.watch_position_seconds)}` : "Play");
   el("modalRestartBtn").classList.toggle("hidden", !modalResume);
 
   el("modalPlayBtn").onclick = () => startBrowserPlayback(item, false, false);
@@ -1020,7 +1303,7 @@ function openDetailModal(item, autoPlay = false, startOver = false) {
     }
   };
 
-  modal.classList.remove("hidden");
+  openSheet("detailModal");
   if (autoPlay) {
     startBrowserPlayback(item, false, startOver);
   } else {
@@ -1287,6 +1570,7 @@ function startBrowserPlayback(item, forceHls = false, startOver = false) {
   stopPlayer();
   el("modalHeroPreview").classList.add("hidden");
   el("modalPlayerWrap").classList.remove("hidden");
+  animateIn(el("modalPlayerWrap"), [{ opacity: 0 }, { opacity: 1 }], { duration: 260 });
   state.hlsTriedFallback = false;
 
   const resumePos = !startOver && canResumeItem(item) ? item.watch_position_seconds : 0;
@@ -1348,7 +1632,7 @@ async function toggleWatchlist(item, btn = null) {
     showToast(nextVal ? `Added "${item.clean_title}" to My List` : `Removed "${item.clean_title}" from My List`);
     await loadHubLibrary();
     if (state.activeItem && state.activeItem.message_id === item.message_id && state.activeItem.chat_id === item.chat_id) {
-      el("modalWatchlistBtn").textContent = nextVal ? "✓ In My List" : "+ My List";
+      setLabel(el("modalWatchlistBtn"), nextVal ? "check" : "plus", nextVal ? "In My List" : "My List");
     }
   } catch (err) {
     showToast(err.message);
@@ -1545,8 +1829,8 @@ el("completeSetupBtn").addEventListener("click", async () => {
 // Settings modal filters & save
 el("settingsBtn").addEventListener("click", openSettingsModal);
 el("emptyManageChannelsBtn").addEventListener("click", openSettingsModal);
-el("closeSettingsBtn").addEventListener("click", () => el("settingsModal").classList.add("hidden"));
-el("cancelSettingsBtn").addEventListener("click", () => el("settingsModal").classList.add("hidden"));
+el("closeSettingsBtn").addEventListener("click", () => closeSheet("settingsModal"));
+el("cancelSettingsBtn").addEventListener("click", () => closeSheet("settingsModal"));
 
 el("settingsChatSearch").addEventListener("input", (e) => {
   state.settingsSearch = e.target.value;
@@ -1605,7 +1889,7 @@ el("saveSettingsBtn").addEventListener("click", async () => {
       method: "PUT",
       body: JSON.stringify({ source_ids: Array.from(state.settingsSelectedIds) }),
     });
-    el("settingsModal").classList.add("hidden");
+    closeSheet("settingsModal");
     showToast(`Sources updated (${res.total_items} video(s) in library)`);
     await loadHubLibrary();
   } catch (err) {
@@ -1631,7 +1915,7 @@ async function runSync(loadOlder = false, btn = el("syncBtn")) {
 el("syncBtn").addEventListener("click", () => runSync(false, el("syncBtn")));
 el("scanOlderBtn").addEventListener("click", () => runSync(true, el("scanOlderBtn")));
 el("settingsScanOlderBtn").addEventListener("click", async () => {
-  el("settingsModal").classList.add("hidden");
+  closeSheet("settingsModal");
   await runSync(true, el("syncBtn"));
 });
 
@@ -1697,7 +1981,7 @@ async function closeDetailModal() {
     loadHubLibrary();
   }
   stopPlayer();
-  el("detailModal").classList.add("hidden");
+  closeSheet("detailModal");
 }
 
 window.addEventListener("pagehide", () => {
@@ -1753,18 +2037,21 @@ function updateFullscreenLabel() {
       document.webkitFullscreenElement ||
       wrap.classList.contains("app-fullscreen")
   );
-  el("fullscreenBtn").textContent = active ? "✕ Exit Fullscreen" : "⛶ Fullscreen";
+  setLabel(el("fullscreenBtn"), active ? "exit-fullscreen" : "fullscreen", active ? "Exit Full Screen" : "Full Screen");
 }
 
 document.addEventListener("fullscreenchange", updateFullscreenLabel);
 document.addEventListener("webkitfullscreenchange", updateFullscreenLabel);
 
 el("closeDetailBtn").addEventListener("click", closeDetailModal);
+sheetCloseHandlers.detailModal = closeDetailModal;
+enableSheetDrag("settingsModal");
+enableSheetDrag("botSearchModal");
 el("detailModal").addEventListener("click", (e) => {
   if (e.target === el("detailModal")) closeDetailModal();
 });
 el("settingsModal").addEventListener("click", (e) => {
-  if (e.target === el("settingsModal")) el("settingsModal").classList.add("hidden");
+  if (e.target === el("settingsModal")) closeSheet("settingsModal");
 });
 
 /* ---------- Telegram Bot Search & Auto-Save ---------- */
@@ -1855,10 +2142,10 @@ function renderBotActionResult(res) {
 
       const playNowBtn = document.createElement("button");
       playNowBtn.type = "button";
-      playNowBtn.className = "btn btn-play btn-sm";
-      playNowBtn.textContent = "▶ Play Now";
+      playNowBtn.className = "btn btn-primary btn-sm";
+      setLabel(playNowBtn, "play", "Play Now");
       playNowBtn.onclick = () => {
-        el("botSearchModal").classList.add("hidden");
+        closeSheet("botSearchModal");
         openDetailModal(item, true, false);
       };
 
@@ -1928,7 +2215,7 @@ function renderBotActionResult(res) {
 el("botSearchOpenBtn").addEventListener("click", async () => {
   setAlert("botSearchAlert", "");
   el("botResultsArea").classList.add("hidden");
-  el("botSearchModal").classList.remove("hidden");
+  openSheet("botSearchModal");
   try {
     await loadBotSetupUI();
   } catch (err) {
@@ -1937,9 +2224,9 @@ el("botSearchOpenBtn").addEventListener("click", async () => {
   el("botQueryInput").focus();
 });
 
-el("closeBotSearchBtn").addEventListener("click", () => el("botSearchModal").classList.add("hidden"));
+el("closeBotSearchBtn").addEventListener("click", () => closeSheet("botSearchModal"));
 el("botSearchModal").addEventListener("click", (e) => {
-  if (e.target === el("botSearchModal")) el("botSearchModal").classList.add("hidden");
+  if (e.target === el("botSearchModal")) closeSheet("botSearchModal");
 });
 
 el("botSearchForm").addEventListener("submit", async (e) => {
