@@ -19,9 +19,11 @@
   - Switch **Audio languages** and **Text Subtitles (CC)** live inside the player — selected tracks and watch position (**Continue Watching / Resume**) are saved per movie.
 - 🖼️ **Rich Posters & Previews:**
   - Automatically pulls **TMDB** posters, backdrops, ratings, descriptions, and genre rows (optional API key), **adjacent Telegram poster photos**, Telegram thumbnails, or **FFmpeg frame extraction**.
-- 📱 **Same-Wi-Fi iPhone / Android PWA & External Players:**
-  - Install TeleFlix directly onto your **iPhone or Android Home Screen** over local Wi-Fi (with automatic macOS `.local` Bonjour discovery so IP changes won't break your icon).
-  - One-click **Open in VLC** (macOS, Windows, iOS, Android), **MX Player** (Android), **Copy Stream URL**, or **`.M3U` playlist** download.
+- 📱 **Watch on Your Phone, at Home or Anywhere:**
+  - Click **Mobile** in the top bar and scan the QR code with your phone's camera: TeleFlix opens on any iPhone or Android phone on your Wi-Fi, with no app to install. If Windows Firewall is in the way, TeleFlix says so and fixes it for you.
+  - Away from home, the **Anywhere** tab installs and sets up **Tailscale** (free) for you, step by step.
+  - Add TeleFlix to your **iPhone or Android Home Screen** so it opens like an app.
+  - One-click **Open in VLC** (macOS, Windows, iOS, Android), **MX Player** (Android), **Copy Link**, or a **playlist file** (`.m3u`) download.
 - ⚙️ **One-Time Setup & Live Channel Switching:**
   - Sign in once with Telegram (API ID, API Hash, Phone, OTP, and optional 2FA) — sessions stay persisted securely in `data/sessions/`.
   - Add, switch, or remove source channels anytime under **⚙ Channels**, and your local SQLite library (`data/hub.db`) updates automatically.
@@ -132,7 +134,7 @@ Setup shows its progress in six steps and takes a few minutes. When it says **Te
 
 - Click **TeleFlix** in the Start menu or on your desktop.
 - TeleFlix opens in its own window. A **TeleFlix server** window also appears in the taskbar: it keeps TeleFlix running, so leave it open while you watch. Close it to stop TeleFlix.
-- **The first time, Windows Security may ask about Python** ("Windows Firewall has blocked some features of this app"). Click **Allow access** to also watch on your phone or TV, or **Cancel** to use TeleFlix on this PC only. TeleFlix works on this PC either way.
+- **The first time, Windows Security may ask about Python** ("Windows Firewall has blocked some features of this app"). Click **Allow access** or **Cancel**: TeleFlix works on this PC either way, and its **Mobile** button lets your phone in later (see [Watch on Your Phone](#-watch-on-your-phone)).
 
 There's no `.exe` to download: TeleFlix runs on Python's own launchers, which the Python Software Foundation signs, so Windows **Smart App Control** allows it.
 
@@ -190,16 +192,34 @@ TeleFlix shows these steps on screen the first time it opens, and checks what yo
 
 ---
 
-## 📱 Using TeleFlix as an iPhone / Android App (Same Wi-Fi)
+## 📱 Watch on Your Phone
 
-1. Keep **`TeleFlix.app`** (Mac) or the **TeleFlix server** window (Windows) running.
-2. Open **⚙ Channels** inside TeleFlix and copy the URL shown under **Phone / iPhone PWA App (Same Wi-Fi)**:
-   - 🍎 **On macOS:** TeleFlix automatically detects your Bonjour `.local` link (e.g. `http://Your-Mac.local:8000`), which keeps working even if your Wi-Fi IP changes! *(Tip: you can also press **`Cmd + L`** inside `TeleFlix.app`.)*
-   - 🪟 **On Windows:** Use the detected `http://192.168.x.x:8000` LAN IP shown in **⚙ Channels** (or check `ipconfig`).
-3. Open that link on your phone while on the same Wi-Fi:
-   - **iPhone (Safari):** Tap **Share → Add to Home Screen** to install TeleFlix as a full-screen standalone Home Screen app.
-   - **Android (Chrome):** Tap **⋮ → Add to Home screen / Install app**.
-   - Play directly inside the app (native HLS works on iOS Safari) or tap **Open in VLC** / **Open in Player / MX**.
+Keep TeleFlix running on your computer (**`TeleFlix.app`** on a Mac, the **TeleFlix server** window on Windows), then click **Mobile** at the top right of TeleFlix. It shows two tabs:
+
+**At home** (your phone and computer on the same Wi-Fi):
+
+1. Connect your phone to the Wi-Fi named in the window.
+2. Scan the QR code with your phone's **Camera** app and tap the link. No camera? Type the address shown under the code (for example `http://192.168.1.20:8000`) into Safari or Chrome.
+3. The window says **"Your iPhone is connected"** when your phone opens TeleFlix.
+
+If something on Windows blocks your phone, the window tells you before you start:
+
+- **"Windows Firewall is blocking your phone":** click **Allow My Phone**, then **Yes** when Windows asks for permission. TeleFlix adds one firewall rule named **TeleFlix (phones on your home network)** that lets devices on *Private* networks reach TeleFlix's port, and turns off any rule that blocks Python on private networks (Windows makes one if you clicked **Cancel** on its first question). To undo it, delete that rule in *Windows Defender Firewall with Advanced Security → Inbound Rules*.
+- **"Is this your home Wi-Fi?":** Windows treats the Wi-Fi as *Public* and hides your computer. Click **Yes** only for your own home Wi-Fi: TeleFlix then switches that network to *Private* as well. On a café's or hotel's Wi-Fi, click **No** and use **Anywhere** instead.
+
+**Anywhere** (any Wi-Fi or mobile data, through [Tailscale](https://tailscale.com), free for personal use):
+
+1. **Install Tailscale on this computer:** on Windows, click **Install Tailscale**. TeleFlix downloads the official installer from Tailscale, checks its digital signature, and installs it after you click **Yes**. On a Mac, download it from [tailscale.com/download](https://tailscale.com/download).
+2. **Sign in to Tailscale:** a sign-in page opens in your browser. Use any Google, Microsoft, Apple or GitHub account, and remember which one.
+3. **Get Tailscale on your phone:** scan the QR code to get the app from the App Store or Google Play, allow the VPN when your phone asks, and sign in with the **same account**.
+4. **Open TeleFlix on your phone:** with Tailscale on, scan the second QR code. Only your own devices can reach TeleFlix this way.
+
+**Add TeleFlix to your Home Screen** so it opens like an app:
+
+- **iPhone (Safari):** tap **Share**, then **Add to Home Screen**.
+- **Android (Chrome):** tap **⋮**, then **Add to Home screen**.
+
+Videos play inside TeleFlix on the phone, or tap **Open in VLC** / **Open in Player / MX**.
 
 ---
 
@@ -233,7 +253,7 @@ Your Telegram session, watch progress, watchlist, and `.env` live inside `data/`
   - `cryptg…pyd`: run `.venv\Scripts\python.exe -m pip uninstall cryptg`, and TeleFlix will use Python's built-in OpenSSL instead. The server log then shows `Telegram decryption backend: OpenSSL …`.
   - `rustc.exe`: pip checks for a Rust compiler during installs. It's harmless, and `install.ps1` hides Rust from pip.
 - **📶 Phone cannot reach TeleFlix over Wi-Fi:**  
-  Ensure both devices are on the same Wi-Fi network, allow Python/`uvicorn` through **macOS Firewall** (*System Settings → Network → Firewall*) or **Windows Defender Firewall** (*Windows Security → Firewall & network protection → Allow an app through firewall*, **Private** networks), and allow **Local Network** permission on iPhone Safari when prompted. On Windows, also make sure your Wi-Fi is set to **Private network** (*Settings → Network & internet → Wi-Fi → your network*).
+  Click **Mobile** in TeleFlix on the computer: it checks Windows Firewall and your Wi-Fi's network type, and fixes them with **Allow My Phone**. Also check that the phone uses the same Wi-Fi (not mobile data or a guest network), turn off VPN apps on both devices, and tap **Allow** if your iPhone asks for **Local Network** access. Another security app with its own firewall (Norton, McAfee, Bitdefender and the like) must allow Python too. On a Mac, allow Python in *System Settings → Network → Firewall*. If `.env` has `HOST=127.0.0.1`, change it to `HOST=0.0.0.0` and restart TeleFlix.
 - **📄 Logs (macOS):**  
   Server logs are saved at `~/TeleFlix/data/server.log`.
 - **📄 Logs (Windows):**  
