@@ -3,49 +3,123 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b0b0f" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f5f7" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="TeleFlix" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>TeleFlix • Telegram Streaming</title>
+  <title>TeleFlix</title>
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="apple-touch-icon" sizes="192x192" href="/static/icon-192.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=9" />
+  <link rel="stylesheet" href="/static/styles.css?v=10" />
 </head>
 <body>
-  <!-- Top Navigation -->
+  <!-- Icons, drawn for TeleFlix. Used with <svg class="icon"><use href="#i-name"></use></svg>. -->
+  <svg xmlns="http://www.w3.org/2000/svg" class="icon-sprite" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.5 5.6v12.8a1.1 1.1 0 0 0 1.68.94l10.3-6.4a1.1 1.1 0 0 0 0-1.88L9.18 4.66A1.1 1.1 0 0 0 7.5 5.6z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9v10.5a1 1 0 0 0 1 1H10v-6h4v6h3.5a1 1 0 0 0 1-1V9"/></symbol>
+      <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6.5 3.5h11a1 1 0 0 1 1 1V21L12 16.5 5.5 21V4.5a1 1 0 0 1 1-1z"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
+      <symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M10.5 7.5v6M7.5 10.5h6"/></symbol>
+      <symbol id="i-sync" viewBox="0 0 24 24"><path d="M19.5 10.5A7.6 7.6 0 0 0 6 6.8L4.5 8.5"/><path d="M4.5 4.5v4h4"/><path d="M4.5 13.5A7.6 7.6 0 0 0 18 17.2l1.5-1.7"/><path d="M19.5 19.5v-4h-4"/></symbol>
+      <symbol id="i-channels" viewBox="0 0 24 24"><rect x="3.5" y="8.5" width="17" height="12" rx="2.5"/><path d="M6 5.5h12M8.5 2.5h7"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="3"/><path d="M10.5 18.5h3"/></symbol>
+      <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></symbol>
+      <symbol id="i-signout" viewBox="0 0 24 24"><path d="M14.5 4.5h3a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-3"/><path d="M10 16.5 5.5 12 10 7.5M5.5 12H15"/></symbol>
+      <symbol id="i-restart" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r="0.5" fill="currentColor"/></symbol>
+      <symbol id="i-external" viewBox="0 0 24 24"><path d="M13.5 4.5h6v6"/><path d="M19.5 4.5 11 13"/><path d="M17.5 14v4.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1H10"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></symbol>
+      <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9.2a14 14 0 0 1 19 0"/><path d="M5.6 12.6a9.4 9.4 0 0 1 12.8 0"/><path d="M8.7 16a4.8 4.8 0 0 1 6.6 0"/><circle cx="12" cy="19.4" r="0.6" fill="currentColor"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.5 3.9 5.5 3.9 9s-1.3 6.5-3.9 9c-2.6-2.5-3.9-5.5-3.9-9S9.4 5.5 12 3z"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.4 3 8 7 9.5 4-1.5 7-5.1 7-9.5V6z"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19.5h14"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3.5v11"/><path d="m8 7.5 4-4 4 4"/><path d="M8.5 10.5H7a1.5 1.5 0 0 0-1.5 1.5v7A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5v-7a1.5 1.5 0 0 0-1.5-1.5h-1.5"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="0.9" fill="currentColor"/><circle cx="12" cy="12" r="0.9" fill="currentColor"/><circle cx="12" cy="18.5" r="0.9" fill="currentColor"/></symbol>
+      <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4.5 7.5h3L9 5h6l1.5 2.5h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+      <symbol id="i-warning" viewBox="0 0 24 24"><path d="M10.3 4.6 2.9 17.5A2 2 0 0 0 4.6 20.5h14.8a2 2 0 0 0 1.7-3L13.7 4.6a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4.5"/><circle cx="12" cy="17" r="0.5" fill="currentColor"/></symbol>
+      <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></symbol>
+      <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+      <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/></symbol>
+      <symbol id="i-exit-fullscreen" viewBox="0 0 24 24"><path d="M9 4.5V9H4.5M19.5 9H15V4.5M15 19.5V15h4.5M4.5 15H9v4.5"/></symbol>
+      <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8.5-8.5M16 7l2.5 2.5"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
+      <symbol id="i-plane" viewBox="0 0 24 24"><path d="M20.5 3.5 3.5 10.6l6.8 2.6 2.6 6.8z"/><path d="m20.5 3.5-10.2 9.7"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9h17M3.5 15h17M8 4.5V9M16 4.5V9M8 15v4.5M16 15v4.5"/></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></symbol>
+      <symbol id="i-captions" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M10.5 10.3a2.3 2.3 0 1 0 0 3.4M16.5 10.3a2.3 2.3 0 1 0 0 3.4"/></symbol>
+    </defs>
+  </svg>
+
+  <!-- Top bar -->
   <header class="navbar" id="navbar">
     <div class="nav-left">
-      <div class="logo" id="logoHome" title="TeleFlix Home">
-        <span class="logo-mark">T</span>
-        <span class="logo-text">TELEFLIX</span>
-      </div>
-      <nav id="hubNavLinks" class="nav-links hidden">
-        <button class="nav-link active" data-nav="home" type="button">Home</button>
-        <button class="nav-link" data-nav="watchlist" type="button">My List</button>
-        <select id="sourceFilterSelect" class="nav-select" aria-label="Filter by source channel">
-          <option value="">All Sources</option>
-        </select>
+      <button class="logo" id="logoHome" type="button" title="TeleFlix home" aria-label="TeleFlix home">
+        <span class="logo-mark" aria-hidden="true"><svg class="icon"><use href="#i-play"></use></svg></span>
+        <span class="logo-text">TeleFlix</span>
+      </button>
+      <nav id="hubNavLinks" class="nav-links hidden" aria-label="Library">
+        <div class="segmented nav-tabs">
+          <span class="segmented-thumb" aria-hidden="true"></span>
+          <button class="nav-link active" data-nav="home" type="button"><svg class="icon"><use href="#i-home"></use></svg><span>Home</span></button>
+          <button class="nav-link" data-nav="watchlist" type="button"><svg class="icon"><use href="#i-bookmark"></use></svg><span>My List</span></button>
+        </div>
+        <label class="select-pill">
+          <span class="visually-hidden">Show videos from</span>
+          <select id="sourceFilterSelect" class="nav-select" aria-label="Show videos from">
+            <option value="">All Sources</option>
+          </select>
+          <svg class="icon select-chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+        </label>
       </nav>
     </div>
 
     <div class="nav-right">
       <div id="hubSearchWrap" class="search-wrap hidden">
-        <input id="hubSearchInput" class="search-input" type="search" placeholder="Search movies, tags, files..." />
+        <svg class="icon search-icon" aria-hidden="true"><use href="#i-search"></use></svg>
+        <input id="hubSearchInput" class="search-input" type="search" placeholder="Search" aria-label="Search your videos" autocomplete="off" />
       </div>
-      <button id="botSearchOpenBtn" class="btn btn-primary btn-sm hidden" type="button" title="Search Telegram Bot & auto-add movies">🔍 Find Movie</button>
-      <button id="syncBtn" class="btn btn-ghost btn-sm hidden" type="button" title="Check for new videos">↻ Sync</button>
-      <button id="settingsBtn" class="btn btn-ghost btn-sm hidden" type="button" title="Manage channels & sources">⚙ Channels</button>
-      <span id="userBadge" class="user-badge hidden"></span>
-      <button id="logoutBtn" class="btn btn-ghost btn-sm hidden" type="button">Sign Out</button>
+      <button id="botSearchOpenBtn" class="btn btn-tinted btn-sm hidden" type="button" title="Search a Telegram bot and add movies to TeleFlix">
+        <svg class="icon"><use href="#i-find"></use></svg><span class="label">Find Movie</span>
+      </button>
+      <button id="syncBtn" class="btn btn-plain btn-sm btn-icon-only-narrow hidden" type="button" title="Check your channels for new videos">
+        <svg class="icon"><use href="#i-sync"></use></svg><span class="label">Sync</span>
+      </button>
+      <button id="settingsBtn" class="btn btn-plain btn-sm btn-icon-only-narrow hidden" type="button" title="Choose your channels">
+        <svg class="icon"><use href="#i-channels"></use></svg><span class="label">Channels</span>
+      </button>
+      <button id="mobileBtn" class="btn btn-mobile btn-sm" type="button" aria-haspopup="dialog" title="Watch TeleFlix on your phone">
+        <svg class="icon"><use href="#i-phone"></use></svg><span>Mobile</span><span class="new-dot" aria-hidden="true"></span>
+      </button>
+      <div class="account">
+        <button id="accountBtn" class="avatar-btn hidden" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="accountMenu" title="Account">
+          <span id="accountInitial" aria-hidden="true"></span>
+          <span class="visually-hidden">Account</span>
+        </button>
+        <div id="accountMenu" class="popover hidden" role="menu" aria-label="Account">
+          <div class="popover-head">
+            <span class="popover-caption">Signed in to Telegram as</span>
+            <span id="userBadge" class="user-badge hidden"></span>
+          </div>
+          <button id="logoutBtn" class="menu-item danger hidden" role="menuitem" type="button">
+            <svg class="icon"><use href="#i-signout"></use></svg><span>Sign Out</span>
+          </button>
+        </div>
+      </div>
     </div>
   </header>
 
   <!-- 1. Telegram sign-in: a guided, step-by-step setup -->
   <main id="authSection" class="center-screen hidden">
     <div class="panel auth-card">
+      <div class="app-badge" aria-hidden="true"><svg class="icon"><use href="#i-play"></use></svg></div>
       <ol id="authSteps" class="auth-steps" aria-label="Sign-in progress">
         <li data-step="keys"><span>1</span>Telegram keys</li>
         <li data-step="phone"><span>2</span>Phone number</li>
@@ -56,7 +130,7 @@
 
       <!-- Step 1: API ID and API Hash from my.telegram.org -->
       <form id="keysForm" class="stack hidden" novalidate>
-        <div>
+        <div class="form-head">
           <h1>Connect TeleFlix to Telegram</h1>
           <p class="muted">
             TeleFlix needs two codes from Telegram: an <strong>API ID</strong> and an <strong>API Hash</strong>.
@@ -67,11 +141,11 @@
           <li>
             <a
               id="getTelegramApiBtn"
-              class="btn btn-secondary btn-sm"
+              class="btn btn-gray btn-sm"
               href="https://my.telegram.org/apps"
               target="_blank"
               rel="noopener noreferrer"
-            >Open my.telegram.org ↗</a>
+            ><span>Open my.telegram.org</span><svg class="icon"><use href="#i-external"></use></svg></a>
           </li>
           <li>Enter your phone number with your country code and click <strong>Next</strong>.</li>
           <li>Telegram sends a code to your <strong>Telegram app</strong> (not by SMS). Enter it on the website and click <strong>Sign In</strong>.</li>
@@ -79,36 +153,40 @@
           <li>If you see a form, type <strong>TeleFlix</strong> as the App title and <strong>teleflix</strong> as the Short name, choose <strong>Desktop</strong>, and click <strong>Create application</strong>.</li>
           <li>Copy <strong>App api_id</strong> and <strong>App api_hash</strong> into the boxes below.</li>
         </ol>
-        <label class="field">
-          <span>API ID</span>
-          <input type="text" id="apiIdInput" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Numbers only, for example 1234567" />
-          <small id="apiIdError" class="field-error hidden"></small>
-        </label>
-        <label class="field">
-          <span>API Hash</span>
-          <input type="text" id="apiHashInput" autocomplete="off" spellcheck="false" placeholder="32 letters and numbers" />
-          <small id="apiHashError" class="field-error hidden"></small>
-        </label>
+        <div class="field-group">
+          <label class="field">
+            <span>API ID</span>
+            <input type="text" id="apiIdInput" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Numbers only, for example 1234567" />
+            <small id="apiIdError" class="field-error hidden"></small>
+          </label>
+          <label class="field">
+            <span>API Hash</span>
+            <input type="text" id="apiHashInput" autocomplete="off" spellcheck="false" placeholder="32 letters and numbers" />
+            <small id="apiHashError" class="field-error hidden"></small>
+          </label>
+        </div>
         <p class="hint">
           Tip: you can copy the whole my.telegram.org page (Ctrl+A, then Ctrl+C) and paste it into either box.
           TeleFlix finds both codes for you.
         </p>
         <button id="keysContinueBtn" type="submit" class="btn btn-primary btn-lg">Continue</button>
-        <details class="help-box">
-          <summary>my.telegram.org shows "ERROR" or doesn't send a code?</summary>
-          <ul>
-            <li>Turn off any VPN or proxy, then try again.</li>
-            <li>Try another browser, like Edge or Chrome, with ad blockers turned off.</li>
-            <li>Don't put the word "Telegram" in the App title.</li>
-            <li>Still failing? Wait a few hours. Telegram sometimes limits new apps for a while.</li>
-          </ul>
+        <details class="disclosure">
+          <summary><span>my.telegram.org shows "ERROR" or doesn't send a code?</span><svg class="icon"><use href="#i-chevron-down"></use></svg></summary>
+          <div class="disclosure-body">
+            <ul>
+              <li>Turn off any VPN or proxy, then try again.</li>
+              <li>Try another browser, like Edge or Chrome, with ad blockers turned off.</li>
+              <li>Don't put the word "Telegram" in the App title.</li>
+              <li>Still failing? Wait a few hours. Telegram sometimes limits new apps for a while.</li>
+            </ul>
+          </div>
         </details>
-        <p class="hint">Your keys stay on this computer. TeleFlix uses them only to talk to Telegram.</p>
+        <p class="hint with-icon"><svg class="icon"><use href="#i-lock"></use></svg><span>Your keys stay on this computer. TeleFlix uses them only to talk to Telegram.</span></p>
       </form>
 
       <!-- Step 2: phone number -->
       <form id="startAuthForm" class="stack hidden" novalidate>
-        <div>
+        <div class="form-head">
           <h1>What's your phone number?</h1>
           <p class="muted">Use the number of your Telegram account. Telegram will send it a login code.</p>
         </div>
@@ -124,7 +202,7 @@
 
       <!-- Step 3: login code -->
       <form id="verifyCodeForm" class="stack hidden" novalidate>
-        <div>
+        <div class="form-head">
           <h1>Enter the code from Telegram</h1>
           <p id="codeSentText" class="muted"></p>
         </div>
@@ -134,9 +212,9 @@
           <small id="otpError" class="field-error hidden"></small>
         </label>
         <button id="verifyCodeBtn" type="submit" class="btn btn-primary btn-lg">Sign in</button>
-        <div class="row-actions">
-          <button type="button" id="resendCodeBtn" class="btn btn-ghost btn-sm">Send a new code</button>
-          <button type="button" id="restartAuthBtn" class="btn btn-ghost btn-sm">Use a different number</button>
+        <div class="row-actions center">
+          <button type="button" id="resendCodeBtn" class="btn btn-plain btn-sm">Send a new code</button>
+          <button type="button" id="restartAuthBtn" class="btn btn-plain btn-sm">Use a different number</button>
         </div>
         <p class="hint">
           Telegram's message says not to share this code. Typing it here is safe: TeleFlix runs on your computer and
@@ -146,7 +224,7 @@
 
       <!-- Step 3b: Two-Step Verification password (only if the account has one) -->
       <form id="verifyPasswordForm" class="stack hidden" novalidate>
-        <div>
+        <div class="form-head">
           <h1>Enter your Telegram password</h1>
           <p class="muted">
             Your account has an extra password (Two-Step Verification). It's the password you chose in Telegram,
@@ -157,7 +235,7 @@
           <label for="passwordInput">Password</label>
           <div class="password-wrap">
             <input type="password" id="passwordInput" autocomplete="current-password" />
-            <button type="button" id="togglePasswordBtn" class="btn btn-ghost btn-sm">Show</button>
+            <button type="button" id="togglePasswordBtn" class="btn btn-plain btn-sm">Show</button>
           </div>
           <small id="passwordError" class="field-error hidden"></small>
         </div>
@@ -167,21 +245,24 @@
     </div>
   </main>
 
-  <!-- 2. One-Time Source Setup Screen (after OTP/2FA) -->
+  <!-- 2. One-time source setup (after signing in) -->
   <main id="setupSection" class="center-screen hidden">
     <div class="panel setup-card">
-      <div class="eyebrow">LAST STEP</div>
+      <div class="eyebrow">Last step</div>
       <h1>Where are your videos?</h1>
       <p class="muted">
         Pick the Telegram channels, groups or chats that have your movies and videos, then click
         <strong>Build My TeleFlix</strong>. TeleFlix shows everything from them in one place. You can change this
-        anytime under <strong>⚙ Channels</strong>.
+        anytime with <strong>Channels</strong> at the top.
       </p>
 
       <div id="setupAlert" class="alert hidden"></div>
 
       <div class="picker-toolbar">
-        <input id="setupChatSearch" class="input" type="search" placeholder="Search your channels, groups, chats..." />
+        <div class="search-field">
+          <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+          <input id="setupChatSearch" class="input" type="search" placeholder="Search your channels, groups, chats" aria-label="Search your channels, groups and chats" />
+        </div>
         <div class="filter-pills" id="setupTypeFilters">
           <button class="pill active" data-type="" type="button">All</button>
           <button class="pill" data-type="channel" type="button">Channels</button>
@@ -194,7 +275,7 @@
       <div id="setupChatGrid" class="source-grid"></div>
 
       <div class="setup-footer">
-        <span id="setupSelectedCount" class="muted">0 sources selected</span>
+        <span id="setupSelectedCount" class="muted">0 selected</span>
         <button id="completeSetupBtn" class="btn btn-primary btn-lg" type="button" disabled>
           Build My TeleFlix
         </button>
@@ -202,9 +283,8 @@
     </div>
   </main>
 
-  <!-- 3. Netflix-Style TeleFlix -->
+  <!-- 3. The library -->
   <main id="hubSection" class="hub-main hidden">
-    <!-- Hero Featured Banner -->
     <section id="heroSection" class="hero hidden">
       <div id="heroBackdrop" class="hero-backdrop"></div>
       <div class="hero-scrim"></div>
@@ -214,49 +294,49 @@
         <p id="heroMeta" class="hero-meta"></p>
         <p id="heroCaption" class="hero-caption hidden"></p>
         <div class="hero-actions">
-          <button id="heroPlayBtn" class="btn btn-play" type="button">▶ Play</button>
-          <button id="heroRestartBtn" class="btn btn-glass hidden" type="button">↺ Start Over</button>
-          <button id="heroVlcBtn" class="btn btn-glass" type="button">Open in VLC</button>
-          <button id="heroWatchlistBtn" class="btn btn-glass" type="button">+ My List</button>
-          <button id="heroInfoBtn" class="btn btn-glass" type="button">More Info</button>
+          <button id="heroPlayBtn" class="btn btn-play" type="button"><svg class="icon"><use href="#i-play"></use></svg><span>Play</span></button>
+          <button id="heroRestartBtn" class="btn btn-glass hidden" type="button"><svg class="icon"><use href="#i-restart"></use></svg><span>Start Over</span></button>
+          <button id="heroVlcBtn" class="btn btn-glass" type="button"><svg class="icon"><use href="#i-external"></use></svg><span>Open in VLC</span></button>
+          <button id="heroWatchlistBtn" class="btn btn-glass" type="button"><svg class="icon"><use href="#i-plus"></use></svg><span>My List</span></button>
+          <button id="heroInfoBtn" class="btn btn-glass btn-round" type="button" title="More info" aria-label="More info"><svg class="icon"><use href="#i-info"></use></svg></button>
         </div>
       </div>
     </section>
 
-    <!-- Rows / Grid Content -->
     <section class="hub-rows" id="hubRowsContainer"></section>
 
     <section id="hubGridSection" class="hub-grid-section hidden">
       <div class="section-header">
         <h2 id="hubGridTitle">Results</h2>
-        <button id="clearFiltersBtn" class="btn btn-ghost btn-sm" type="button">Clear Filters</button>
+        <button id="clearFiltersBtn" class="btn btn-plain btn-sm" type="button">Clear Filters</button>
       </div>
       <div id="hubGrid" class="poster-grid"></div>
     </section>
 
     <div id="hubEmptyState" class="empty-hub hidden">
-      <h2>No videos indexed yet</h2>
+      <div class="empty-icon" aria-hidden="true"><svg class="icon"><use href="#i-film"></use></svg></div>
+      <h2>No videos yet</h2>
       <p class="muted">
-        Your selected channels didn't have videos in the recent scan, or haven't been synced yet.
+        Your channels didn't have videos in the latest check, or they haven't been checked yet.
       </p>
-      <div class="row-actions" style="justify-content:center;">
+      <div class="row-actions center">
         <button id="scanOlderBtn" class="btn btn-primary" type="button">Scan Older Messages</button>
-        <button id="emptyManageChannelsBtn" class="btn btn-secondary" type="button">Manage Channels</button>
+        <button id="emptyManageChannelsBtn" class="btn btn-gray" type="button">Choose Channels</button>
       </div>
     </div>
   </main>
 
-  <!-- Movie Detail & Video Player Modal -->
-  <div id="detailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-    <div class="modal-card detail-modal">
-      <button id="closeDetailBtn" class="modal-close" type="button" aria-label="Close">✕</button>
+  <!-- Video details and player -->
+  <div id="detailModal" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="sheet detail-sheet" tabindex="-1">
+      <button id="closeDetailBtn" class="sheet-close" type="button" aria-label="Close"><svg class="icon"><use href="#i-close"></use></svg></button>
 
       <div id="modalPlayerWrap" class="modal-player hidden">
         <div class="player-stage">
           <video id="videoPlayer" controls preload="metadata" playsinline crossorigin="anonymous"></video>
           <div id="playerLoadingOverlay" class="player-loading hidden">
             <span class="spinner" aria-hidden="true"></span>
-            <span id="playerLoadingText">Loading stream…</span>
+            <span id="playerLoadingText">Loading…</span>
           </div>
         </div>
         <div id="hlsControlsBar" class="hls-controls">
@@ -269,7 +349,7 @@
             <select id="subtitleTrackSelect" class="nav-select"></select>
           </label>
           <span id="hlsStatusText" class="muted small"></span>
-          <button id="fullscreenBtn" class="btn btn-ghost btn-sm fullscreen-btn" type="button" title="Toggle Fullscreen">⛶ Fullscreen</button>
+          <button id="fullscreenBtn" class="btn btn-plain btn-sm fullscreen-btn" type="button" title="Full screen"><svg class="icon"><use href="#i-fullscreen"></use></svg><span>Full Screen</span></button>
         </div>
       </div>
 
@@ -286,123 +366,297 @@
         <div id="playerWarning" class="alert alert-warning hidden"></div>
 
         <div class="modal-actions">
-          <button id="modalPlayBtn" class="btn btn-play" type="button">▶ Play in Browser</button>
-          <button id="modalRestartBtn" class="btn btn-secondary hidden" type="button">↺ Start Over</button>
-          <button id="modalHlsBtn" class="btn btn-secondary hidden" type="button">Audio / Subs (HLS)</button>
-          <button id="modalVlcBtn" class="btn btn-secondary" type="button">Open in VLC</button>
-          <a id="modalMxLink" class="btn btn-secondary hidden" href="#">Open in Player / MX</a>
-          <button id="modalWatchlistBtn" class="btn btn-secondary" type="button">+ My List</button>
-          <button id="modalCopyUrlBtn" class="btn btn-ghost" type="button">Copy Stream URL</button>
-          <a id="modalM3uLink" class="btn btn-ghost" href="#">.M3U</a>
+          <button id="modalPlayBtn" class="btn btn-primary" type="button"><svg class="icon"><use href="#i-play"></use></svg><span>Play</span></button>
+          <button id="modalRestartBtn" class="btn btn-gray hidden" type="button"><svg class="icon"><use href="#i-restart"></use></svg><span>Start Over</span></button>
+          <button id="modalHlsBtn" class="btn btn-gray hidden" type="button"><svg class="icon"><use href="#i-captions"></use></svg><span>Audio &amp; Subtitles</span></button>
+          <button id="modalVlcBtn" class="btn btn-gray" type="button"><svg class="icon"><use href="#i-external"></use></svg><span>Open in VLC</span></button>
+          <a id="modalMxLink" class="btn btn-gray hidden" href="#"><svg class="icon"><use href="#i-external"></use></svg><span>Open in Player / MX</span></a>
+          <button id="modalWatchlistBtn" class="btn btn-gray" type="button"><svg class="icon"><use href="#i-plus"></use></svg><span>My List</span></button>
+          <button id="modalCopyUrlBtn" class="btn btn-plain" type="button"><svg class="icon"><use href="#i-link"></use></svg><span>Copy Link</span></button>
+          <a id="modalM3uLink" class="btn btn-plain" href="#" title="Download a playlist file that opens this video in VLC or another player"><svg class="icon"><use href="#i-download"></use></svg><span>Playlist File</span></a>
         </div>
 
         <p id="modalCaption" class="modal-caption hidden"></p>
 
+        <h3 class="detail-section-title">Information</h3>
         <div class="detail-meta-grid" id="modalMetaGrid"></div>
 
         <div class="stream-url-bar">
-          <span class="muted small">HTTP Stream URL (VLC / MX Player):</span>
+          <span class="muted small">Link for VLC or MX Player:</span>
           <code id="modalStreamUrl"></code>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Settings: Manage Channels Modal -->
-  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-    <div class="modal-card settings-modal">
-      <button id="closeSettingsBtn" class="modal-close" type="button" aria-label="Close">✕</button>
-      <div class="settings-header">
-        <div class="eyebrow">TELEFLIX SETTINGS</div>
-        <h2>Manage Source Channels & Chats</h2>
-        <p class="muted small">
-          Add, remove, or switch channels below. Saving automatically removes unselected sources and syncs newly added ones.
-        </p>
-      </div>
-
-      <div id="settingsAlert" class="alert hidden"></div>
-
-      <div class="picker-toolbar">
-        <input id="settingsChatSearch" class="input" type="search" placeholder="Search channels, groups, chats..." />
-        <div class="filter-pills" id="settingsTypeFilters">
-          <button class="pill active" data-type="" type="button">All</button>
-          <button class="pill" data-type="channel" type="button">Channels</button>
-          <button class="pill" data-type="group,supergroup" type="button">Groups</button>
-          <button class="pill" data-type="private" type="button">Private</button>
-          <button class="pill" data-type="saved" type="button">Saved</button>
+  <!-- Channels -->
+  <div id="settingsModal" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="sheet settings-sheet" tabindex="-1">
+      <div class="sheet-grabber" aria-hidden="true"></div>
+      <header class="sheet-header">
+        <div class="sheet-header-text">
+          <h2 id="settingsTitle">Channels</h2>
+          <p class="sheet-subtitle">Choose where TeleFlix finds your videos.</p>
         </div>
-      </div>
+        <button id="closeSettingsBtn" class="sheet-close" type="button" aria-label="Close"><svg class="icon"><use href="#i-close"></use></svg></button>
+      </header>
 
-      <div id="settingsChatGrid" class="source-grid"></div>
+      <div class="sheet-body">
+        <div id="settingsAlert" class="alert hidden"></div>
 
-      <div class="tmdb-box">
-        <div class="tmdb-row">
-          <div class="field" style="flex:1;">
-            <span>Optional TMDB API Key (Posters, Backdrops & Descriptions)</span>
-            <input type="password" id="tmdbKeyInput" placeholder="Paste TMDB v3 API key or v4 Read Access Token..." autocomplete="off" />
+        <div class="picker-toolbar">
+          <div class="search-field">
+            <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+            <input id="settingsChatSearch" class="input" type="search" placeholder="Search channels, groups, chats" aria-label="Search channels, groups and chats" />
           </div>
-          <button id="saveTmdbBtn" class="btn btn-secondary" type="button">Apply Key</button>
+          <div class="filter-pills" id="settingsTypeFilters">
+            <button class="pill active" data-type="" type="button">All</button>
+            <button class="pill" data-type="channel" type="button">Channels</button>
+            <button class="pill" data-type="group,supergroup" type="button">Groups</button>
+            <button class="pill" data-type="private" type="button">Private</button>
+            <button class="pill" data-type="saved" type="button">Saved</button>
+          </div>
         </div>
-        <p id="previewStatusNote" class="hint" style="margin:6px 0 0 0;"></p>
+
+        <div id="settingsChatGrid" class="source-grid"></div>
+
+        <div class="group-box">
+          <div class="tmdb-row">
+            <label class="field">
+              <span>Movie posters and descriptions (optional TMDB key)</span>
+              <input type="password" id="tmdbKeyInput" placeholder="Paste a TMDB v3 API key or v4 Read Access Token" autocomplete="off" />
+            </label>
+            <button id="saveTmdbBtn" class="btn btn-gray" type="button">Apply Key</button>
+          </div>
+          <p id="previewStatusNote" class="hint"></p>
+        </div>
       </div>
 
-      <div class="settings-footer">
+      <footer class="sheet-footer">
         <div class="row-actions">
-          <button id="settingsScanOlderBtn" class="btn btn-ghost btn-sm" type="button">Scan Older Messages</button>
+          <button id="settingsScanOlderBtn" class="btn btn-plain btn-sm" type="button">Scan Older Messages</button>
           <span id="settingsSelectedCount" class="muted small"></span>
         </div>
         <div class="row-actions">
-          <button id="cancelSettingsBtn" class="btn btn-secondary" type="button">Cancel</button>
-          <button id="saveSettingsBtn" class="btn btn-primary" type="button">Save & Update Library</button>
+          <button id="cancelSettingsBtn" class="btn btn-gray" type="button">Cancel</button>
+          <button id="saveSettingsBtn" class="btn btn-primary" type="button">Save &amp; Update Library</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Find a movie through a Telegram bot -->
+  <div id="botSearchModal" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="botSearchTitle">
+    <div class="sheet settings-sheet" tabindex="-1">
+      <div class="sheet-grabber" aria-hidden="true"></div>
+      <header class="sheet-header">
+        <div class="sheet-header-text">
+          <h2 id="botSearchTitle">Find a Movie</h2>
+          <p class="sheet-subtitle" id="botModalSubtitle">
+            Search a Telegram bot and click a result. TeleFlix saves it to your chosen channel.
+          </p>
+        </div>
+        <button id="closeBotSearchBtn" class="sheet-close" type="button" aria-label="Close"><svg class="icon"><use href="#i-close"></use></svg></button>
+      </header>
+
+      <div class="sheet-body">
+        <div id="botSearchAlert" class="alert hidden"></div>
+
+        <div class="group-box">
+          <div class="bot-config-grid">
+            <label class="field">
+              <span>Bot or group</span>
+              <select id="botModalPickerSelect" class="input"></select>
+              <input type="text" id="botModalPeerInput" placeholder="Or type @bot_username" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span>Save movies to</span>
+              <select id="botModalTargetSelect" class="input"></select>
+            </label>
+          </div>
+        </div>
+
+        <form id="botSearchForm" class="search-row">
+          <div class="search-field grow">
+            <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+            <input id="botQueryInput" class="input" type="search" placeholder="Movie or series name, for example Leo 2023" required />
+          </div>
+          <button id="botSearchSubmitBtn" class="btn btn-primary" type="submit"><span>Search</span></button>
+        </form>
+
+        <div id="botResultsArea" class="bot-results hidden">
+          <div id="botReplyText" class="bot-reply-box hidden"></div>
+          <div id="botButtonsGrid" class="bot-buttons-grid"></div>
+          <div id="botSavedList" class="bot-saved-list hidden"></div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Telegram Bot Movie Search Modal -->
-  <div id="botSearchModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-    <div class="modal-card settings-modal">
-      <button id="closeBotSearchBtn" class="modal-close" type="button" aria-label="Close">✕</button>
-      <div class="settings-header">
-        <div class="eyebrow">TELEGRAM BOT SEARCH</div>
-        <h2>Find &amp; Add Movie to TeleFlix</h2>
-        <p class="muted small" id="botModalSubtitle">
-          Search a Telegram bot and click any movie option — TeleFlix forwards it straight into your chosen channel.
-        </p>
-      </div>
+  <!-- Watch on your phone -->
+  <div id="mobileSheet" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mobileSheetTitle">
+    <div class="sheet mobile-sheet" tabindex="-1">
+      <div class="sheet-grabber" aria-hidden="true"></div>
+      <header class="sheet-header">
+        <div class="sheet-header-text">
+          <h2 id="mobileSheetTitle">Watch on your phone</h2>
+          <p class="sheet-subtitle">Open TeleFlix on your iPhone or Android phone. No app needed.</p>
+        </div>
+        <button id="closeMobileBtn" class="btn btn-plain sheet-done" type="button">Done</button>
+      </header>
 
-      <div id="botSearchAlert" class="alert hidden"></div>
-
-      <div class="tmdb-box">
-        <div class="bot-config-grid">
-          <label class="field">
-            <span>Bot / Group</span>
-            <select id="botModalPickerSelect" class="input"></select>
-            <input type="text" id="botModalPeerInput" placeholder="Or type @bot_username" autocomplete="off" />
-          </label>
-          <label class="field">
-            <span>Save Movie To Channel</span>
-            <select id="botModalTargetSelect" class="input"></select>
-          </label>
+      <div class="mobile-tabs-wrap">
+        <div id="mobileTabs" class="segmented mobile-tabs" role="tablist" aria-label="Where will you watch?">
+          <span class="segmented-thumb" aria-hidden="true"></span>
+          <button id="mobileTabHome" role="tab" type="button" aria-selected="true" aria-controls="mobilePanelHome" data-tab="home">
+            <svg class="icon"><use href="#i-wifi"></use></svg><span>At home</span>
+          </button>
+          <button id="mobileTabAway" role="tab" type="button" aria-selected="false" aria-controls="mobilePanelAway" data-tab="away" tabindex="-1">
+            <svg class="icon"><use href="#i-globe"></use></svg><span>Anywhere</span>
+          </button>
         </div>
       </div>
 
-      <form id="botSearchForm" class="tmdb-row">
-        <input id="botQueryInput" class="input" type="search" placeholder="Type movie or series name (e.g. Leo 2023)..." required style="flex:1;" />
-        <button id="botSearchSubmitBtn" class="btn btn-primary" type="submit">🔍 Search Bot</button>
-      </form>
+      <div class="sheet-body">
+        <!-- At home: same Wi-Fi -->
+        <section id="mobilePanelHome" class="mobile-panel" role="tabpanel" aria-labelledby="mobileTabHome">
+          <div id="homeChecking" class="checking-card" aria-live="polite">
+            <span class="spinner small" aria-hidden="true"></span>
+            <span>Checking your network…</span>
+          </div>
 
-      <div id="botResultsArea" class="bot-results hidden">
-        <div id="botReplyText" class="bot-reply-box hidden"></div>
-        <div id="botButtonsGrid" class="bot-buttons-grid"></div>
-        <div id="botSavedList" class="bot-saved-list hidden"></div>
+          <div id="homeProblem" class="problem-card hidden" aria-live="polite"></div>
+
+          <ol id="homeSteps" class="steps hidden">
+            <li class="step">
+              <span class="step-num" aria-hidden="true">1</span>
+              <div class="step-body">
+                <h3>Connect your phone to the same Wi-Fi</h3>
+                <p id="homeWifiText">Your phone must use the same Wi-Fi as this computer.</p>
+                <span id="homeWifiChip" class="chip hidden"><svg class="icon"><use href="#i-wifi"></use></svg><span id="homeWifiName"></span></span>
+              </div>
+            </li>
+            <li class="step">
+              <span class="step-num" aria-hidden="true">2</span>
+              <div class="step-body">
+                <h3>Scan this code with your phone's camera</h3>
+                <div class="qr-layout">
+                  <div class="qr-card" id="homeQrCard">
+                    <img id="homeQr" alt="QR code that opens TeleFlix on your phone" width="196" height="196" />
+                  </div>
+                  <div class="qr-side">
+                    <p class="with-icon"><svg class="icon"><use href="#i-camera"></use></svg><span>Open the <strong>Camera</strong> app on your phone and point it at the code. Then tap the link that pops up.</span></p>
+                    <div class="address-box">
+                      <span class="address-label">No camera? Type this into Safari or Chrome on your phone:</span>
+                      <div class="address-row">
+                        <code id="homeUrl" class="address"></code>
+                        <button id="copyHomeUrlBtn" class="btn btn-gray btn-sm" type="button"><svg class="icon"><use href="#i-copy"></use></svg><span>Copy</span></button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </li>
+            <li class="step">
+              <span class="step-num" aria-hidden="true">3</span>
+              <div class="step-body">
+                <h3>Enjoy your movies</h3>
+                <div id="homeStatus" class="live-status" role="status" aria-live="polite">
+                  <span class="live-dot" aria-hidden="true"></span><span class="live-text">Waiting for your phone…</span>
+                </div>
+              </div>
+            </li>
+          </ol>
+
+          <div id="homeExtras" class="hidden">
+            <details class="disclosure">
+              <summary><span>Add TeleFlix to your phone's Home Screen</span><svg class="icon"><use href="#i-chevron-down"></use></svg></summary>
+              <div class="disclosure-body platform-tips">
+                <div>
+                  <h4>iPhone (Safari)</h4>
+                  <ol>
+                    <li>Tap the Share button <svg class="icon inline"><use href="#i-share"></use></svg> at the bottom.</li>
+                    <li>Tap <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li>
+                  </ol>
+                </div>
+                <div>
+                  <h4>Android (Chrome)</h4>
+                  <ol>
+                    <li>Tap the menu <svg class="icon inline"><use href="#i-more"></use></svg> at the top right.</li>
+                    <li>Tap <strong>Add to Home screen</strong>, then <strong>Add</strong>.</li>
+                  </ol>
+                </div>
+              </div>
+            </details>
+            <details class="disclosure">
+              <summary><span>Phone can't open it?</span><svg class="icon"><use href="#i-chevron-down"></use></svg></summary>
+              <div class="disclosure-body">
+                <ul id="homeTips">
+                  <li>Keep TeleFlix open on this computer, and don't let the computer go to sleep.</li>
+                  <li>Check that your phone uses the Wi-Fi named above, not mobile data or a guest Wi-Fi.</li>
+                  <li>Turn off any VPN app on your phone and on this computer, then try again.</li>
+                  <li>If your phone asks to allow access to devices on your network, tap <strong>Allow</strong>.</li>
+                  <li>Type the address exactly as shown, starting with <strong>http://</strong></li>
+                </ul>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <!-- Anywhere: Tailscale -->
+        <section id="mobilePanelAway" class="mobile-panel" role="tabpanel" aria-labelledby="mobileTabAway" hidden>
+          <div class="intro-card">
+            <span class="intro-icon" aria-hidden="true"><svg class="icon"><use href="#i-globe"></use></svg></span>
+            <div>
+              <h3>Watch when you're away from home</h3>
+              <p>
+                <strong>Tailscale</strong> is a free app that privately connects your phone to this computer, wherever you are.
+                Only your own devices can use it. It takes about 5 minutes to set up, once.
+              </p>
+            </div>
+          </div>
+
+          <div id="awayProblem" class="problem-card hidden" aria-live="polite"></div>
+
+          <ol id="awaySteps" class="steps">
+            <li class="step" id="tsStepInstall">
+              <span class="step-num" aria-hidden="true">1</span>
+              <div class="step-body">
+                <h3>Install Tailscale on this computer</h3>
+                <div class="step-content"></div>
+              </div>
+            </li>
+            <li class="step" id="tsStepSignIn">
+              <span class="step-num" aria-hidden="true">2</span>
+              <div class="step-body">
+                <h3>Sign in to Tailscale</h3>
+                <div class="step-content"></div>
+              </div>
+            </li>
+            <li class="step" id="tsStepPhone">
+              <span class="step-num" aria-hidden="true">3</span>
+              <div class="step-body">
+                <h3>Get Tailscale on your phone</h3>
+                <div class="step-content"></div>
+              </div>
+            </li>
+            <li class="step" id="tsStepOpen">
+              <span class="step-num" aria-hidden="true">4</span>
+              <div class="step-body">
+                <h3>Open TeleFlix on your phone</h3>
+                <div class="step-content"></div>
+              </div>
+            </li>
+          </ol>
+        </section>
       </div>
     </div>
   </div>
 
-  <div id="toast" class="toast hidden"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/app.js?v=10"></script>
+  <script src="/static/mobile.js?v=10"></script>
 </body>
 </html>
