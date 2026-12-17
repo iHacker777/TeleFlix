@@ -124,7 +124,7 @@ def test_executable_from_command(launcher, command, expected):
     [r"C:\Chrome\chrome.exe", r"C:\Edge\MSEDGE.EXE", r"C:\Brave\brave.exe", r"C:\Vivaldi\vivaldi.exe"],
 )
 def test_app_window_command_for_app_mode_browsers(launcher, exe):
-    assert launcher.app_window_command(URL, exe) == [exe, f"--app={URL}"]
+    assert launcher.app_window_command(URL, exe) == [exe, f"--app={URL}", "--no-first-run"]
 
 
 @pytest.mark.parametrize("exe", [r"C:\Firefox\firefox.exe", None])
@@ -137,15 +137,30 @@ def test_open_app_window_uses_app_mode(launcher, monkeypatch):
     monkeypatch.setattr(launcher, "default_browser_exe", lambda: r"C:\Chrome\chrome.exe")
     monkeypatch.setattr(launcher.subprocess, "Popen", lambda command, **kwargs: launched.append(command))
     launcher.open_app_window(URL)
-    assert launched == [[r"C:\Chrome\chrome.exe", f"--app={URL}"]]
+    assert launched == [[r"C:\Chrome\chrome.exe", f"--app={URL}", "--no-first-run"]]
 
 
-def test_open_app_window_opens_a_tab_in_other_browsers(launcher, monkeypatch):
+def test_open_app_window_uses_edge_when_the_default_browser_cannot(launcher, monkeypatch):
+    launched = []
+    monkeypatch.setattr(launcher, "default_browser_exe", lambda: r"C:\Firefox\firefox.exe")
+    monkeypatch.setattr(launcher, "edge_exe", lambda: r"C:\Edge\msedge.exe")
+    monkeypatch.setattr(launcher.subprocess, "Popen", lambda command, **kwargs: launched.append(command))
+    launcher.open_app_window(URL)
+    assert launched == [[r"C:\Edge\msedge.exe", f"--app={URL}", "--no-first-run"]]
+
+
+def test_open_app_window_opens_a_tab_without_an_app_mode_browser(launcher, monkeypatch):
     opened = []
     monkeypatch.setattr(launcher, "default_browser_exe", lambda: r"C:\Firefox\firefox.exe")
+    monkeypatch.setattr(launcher, "edge_exe", lambda: None)
     monkeypatch.setattr(launcher.webbrowser, "open", opened.append)
     launcher.open_app_window(URL)
     assert opened == [URL]
+
+
+def test_edge_exe_is_a_real_program_or_missing(launcher):
+    exe = launcher.edge_exe()
+    assert exe is None or (Path(exe).is_file() and Path(exe).name.lower() == "msedge.exe")
 
 
 def test_open_app_window_opens_a_tab_if_the_browser_fails_to_start(launcher, monkeypatch):
@@ -274,7 +289,7 @@ def test_serve_runs_uvicorn_on_the_configured_address(launcher, serve_env, monke
     runs = []
     monkeypatch.setattr(serve_env.uvicorn, "run", lambda *args, **kwargs: runs.append((args, kwargs)))
     assert launcher.serve() == 0
-    assert runs == [(("app.main:app",), {"host": "0.0.0.0", "port": 8123})]
+    assert runs == [(("app.main:app",), {"host": "0.0.0.0", "port": 8123, "access_log": False})]
     assert serve_env.prompts == []
 
 

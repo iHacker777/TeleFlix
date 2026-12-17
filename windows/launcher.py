@@ -6,9 +6,10 @@ virtual environment's pythonw.exe, so no console window flashes:
     .venv\\Scripts\\pythonw.exe windows\\launcher.py [--no-browser]
 
 If TeleFlix isn't running yet, the launcher starts the server in a minimized
-"TeleFlix server" console window and waits until it answers. Then it opens TeleFlix:
-Chrome, Edge and Brave show it as an app window without tabs or an address bar, and
-other browsers open it in a tab.
+"TeleFlix server" console window and waits until it answers. Then it opens TeleFlix in
+its own app window, without tabs or an address bar: in the default browser when that is
+Chrome, Edge, Brave or Vivaldi, otherwise in Microsoft Edge, which comes with Windows.
+Only if neither can do that does TeleFlix open in a browser tab.
 
 Everything runs through python.exe and pythonw.exe, which the Python Software
 Foundation signs, so Windows Smart App Control allows it. Smart App Control blocks the
@@ -186,16 +187,46 @@ def executable_from_command(command: str) -> str | None:
     return command.split(" ", 1)[0] or None
 
 
+def edge_exe() -> str | None:
+    """Return the path of Microsoft Edge, which comes with Windows, or None if it's missing."""
+    candidates: list[str] = []
+    try:
+        import winreg
+
+        app_path = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe"
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                with winreg.OpenKey(hive, app_path) as key:
+                    candidates.append(winreg.QueryValueEx(key, "")[0])
+            except OSError:
+                continue
+    except ImportError:
+        pass
+    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")):
+        if base:
+            candidates.append(str(Path(base) / "Microsoft" / "Edge" / "Application" / "msedge.exe"))
+    return next((c for c in candidates if c and Path(c).is_file()), None)
+
+
+def app_window_browser() -> str | None:
+    """Return a browser that can show TeleFlix in its own window: the default one, else Edge."""
+    default = default_browser_exe()
+    if default and Path(default).name.lower() in APP_MODE_BROWSERS:
+        return default
+    return edge_exe()
+
+
 def app_window_command(url: str, browser_exe: str | None) -> list[str] | None:
     """Return a command that opens url in its own app window, if the browser supports that."""
     if browser_exe and Path(browser_exe).name.lower() in APP_MODE_BROWSERS:
-        return [browser_exe, f"--app={url}"]
+        # --no-first-run skips the browser's welcome pages if it has never been opened before
+        return [browser_exe, f"--app={url}", "--no-first-run"]
     return None
 
 
 def open_app_window(url: str) -> None:
-    """Open TeleFlix in its own window if the default browser supports it, else in a tab."""
-    command = app_window_command(url, default_browser_exe())
+    """Open TeleFlix in its own window if a browser supports it, else in a tab."""
+    command = app_window_command(url, app_window_browser())
     if command:
         try:
             subprocess.Popen(command, close_fds=True)
@@ -246,6 +277,16 @@ def _restore_console_window() -> None:
             ctypes.windll.user32.ShowWindow(hwnd, 9)  # SW_RESTORE
 
 
+SERVER_BANNER = """
+  TeleFlix is running at {url}
+
+  This window keeps TeleFlix running. You can minimize it, but keep it open
+  while you watch. To stop TeleFlix, close this window.
+
+  To open TeleFlix again, click TeleFlix in the Start menu or on your desktop.
+"""
+
+
 def serve() -> int:
     """Run the TeleFlix server in this console window (launch() starts this)."""
     os.chdir(ROOT)
@@ -255,9 +296,9 @@ def serve() -> int:
         import uvicorn
 
         host, port = load_server_address()
-        print(f"Starting TeleFlix at {local_url(host, port)}")
-        print("Keep this window open while you use TeleFlix. Close it to stop TeleFlix.\n")
-        uvicorn.run("app.main:app", host=host, port=port)
+        print(SERVER_BANNER.format(url=local_url(host, port)))
+        # No access log: one line per video request buries anything useful.
+        uvicorn.run("app.main:app", host=host, port=port, access_log=False)
         return 0
     except KeyboardInterrupt:
         return 0

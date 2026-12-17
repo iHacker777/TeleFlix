@@ -12,6 +12,9 @@ from app.config import Settings
 
 logger = logging.getLogger(__name__)
 
+# The Windows installer downloads FFmpeg here when the PC doesn't already have it.
+BUNDLED_FFMPEG_DIR = Path(__file__).resolve().parents[2] / "tools" / "ffmpeg" / "bin"
+
 
 def windows_subprocess_kwargs() -> dict[str, Any]:
     """Suppress flashing console windows when spawning FFmpeg from a Windows GUI app."""
@@ -21,7 +24,8 @@ def windows_subprocess_kwargs() -> dict[str, Any]:
 
 
 def _find_media_binary(name: str) -> str | None:
-    """Locate ffmpeg/ffprobe in bundled frozen directories, PATH, or common Unix locations."""
+    """Locate ffmpeg/ffprobe in bundled frozen directories, PATH, TeleFlix's tools folder,
+    or common Unix locations."""
     exe_name = f"{name}.exe" if sys.platform == "win32" else name
     if getattr(sys, "frozen", False):
         exe_dir = Path(sys.executable).resolve().parent
@@ -37,6 +41,9 @@ def _find_media_binary(name: str) -> str | None:
     found = shutil.which(name)
     if found:
         return found
+    bundled = BUNDLED_FFMPEG_DIR / exe_name
+    if bundled.is_file():
+        return str(bundled)
     for candidate in (
         f"/opt/homebrew/bin/{name}",
         f"/opt/homebrew/opt/ffmpeg/bin/{name}",

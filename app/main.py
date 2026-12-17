@@ -128,7 +128,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(TelegramAuthError)
     async def telegram_auth_error_handler(_: Request, exc: TelegramAuthError) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.message, "code": exc.code})
 
     @app.exception_handler(MediaNotFoundError)
     async def media_not_found_handler(_: Request, exc: MediaNotFoundError) -> JSONResponse:

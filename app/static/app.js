@@ -60,14 +60,26 @@ function setButtonLoading(btn, loading, loadingText = "Loading…") {
 }
 
 async function apiFetch(url, options = {}) {
-  const resp = await fetch(url, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    ...options,
-  });
+  let resp;
+  try {
+    resp = await fetch(url, {
+      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+      ...options,
+    });
+  } catch (networkErr) {
+    const err = new Error("Can't reach TeleFlix. Make sure TeleFlix is still running on your computer, then try again.");
+    err.code = "server_unreachable";
+    throw err;
+  }
   const contentType = resp.headers.get("content-type") || "";
   const data = contentType.includes("application/json") ? await resp.json() : null;
   if (!resp.ok) {
-    throw new Error(data?.detail || `Request failed (${resp.status})`);
+    const detail = data?.detail;
+    const message = Array.isArray(detail) ? detail.map((d) => d.msg).join("; ") : detail;
+    const err = new Error(message || `Request failed (${resp.status})`);
+    err.code = data?.code || null;
+    err.status = resp.status;
+    throw err;
   }
   return data;
 }
@@ -236,23 +248,186 @@ function renderAuthBar(auth) {
   }
 }
 
-function renderAuthForm(auth) {
-  showView("auth");
-  el("startAuthForm").classList.add("hidden");
-  el("verifyCodeForm").classList.add("hidden");
-  el("verifyPasswordForm").classList.add("hidden");
+/* ---------- Guided Telegram sign-in ---------- */
 
-  if (auth.state === "awaiting_code") {
-    el("verifyCodeForm").classList.remove("hidden");
-  } else if (auth.state === "awaiting_password") {
-    el("verifyPasswordForm").classList.remove("hidden");
-  } else {
-    el("startAuthForm").classList.remove("hidden");
-    el("credentialsFields").classList.toggle("hidden", Boolean(auth.has_credentials));
-    if (auth.phone && !el("phoneInput").value) {
-      el("phoneInput").value = auth.phone;
-    }
+const AUTH_FORMS = {
+  keys: "keysForm",
+  phone: "startAuthForm",
+  code: "verifyCodeForm",
+  password: "verifyPasswordForm",
+};
+const AUTH_FIRST_FIELD = {
+  keys: "apiIdInput",
+  phone: "phoneInput",
+  code: "otpInput",
+  password: "passwordInput",
+};
+// Which step to show when the server reports an error code (see TelegramAuthError.code).
+const AUTH_ERROR_STEP = {
+  api_id_invalid: "keys",
+  keys_missing: "keys",
+  phone_invalid: "phone",
+  code_expired: "phone",
+  no_pending_login: "phone",
+  code_invalid: "code",
+  password_invalid: "password",
+};
+
+function setFieldError(errorId, inputId, message = "") {
+  const box = el(errorId);
+  box.textContent = message;
+  box.classList.toggle("hidden", !message);
+  el(inputId)?.classList.toggle("has-error", Boolean(message));
+}
+
+function setAuthStep(step) {
+  for (const [name, formId] of Object.entries(AUTH_FORMS)) {
+    el(formId).classList.toggle("hidden", name !== step);
   }
+  const activeIdx = step === "password" ? 2 : ["keys", "phone", "code"].indexOf(step);
+  document.querySelectorAll("#authSteps li").forEach((li, idx) => {
+    li.classList.toggle("is-active", idx === activeIdx);
+    li.classList.toggle("is-done", idx < activeIdx);
+    if (idx === activeIdx) li.setAttribute("aria-current", "step");
+    else li.removeAttribute("aria-current");
+  });
+  state.authStep = step;
+  setTimeout(() => el(AUTH_FIRST_FIELD[step])?.focus(), 0);
+}
+
+function renderCodeSentText(phone) {
+  const box = el("codeSentText");
+  box.textContent = "";
+  box.append("Open Telegram on your phone or computer. You'll find a message from ");
+  const sender = document.createElement("strong");
+  sender.textContent = "Telegram";
+  box.append(sender, " with a login code");
+  if (phone) {
+    box.append(" for ");
+    const num = document.createElement("strong");
+    num.textContent = phone;
+    box.append(num);
+  }
+  box.append(". It's not a text message (SMS).");
+}
+
+function renderAuthForm(auth, forcedStep = null) {
+  showView("auth");
+  let step = forcedStep;
+  if (!step) {
+    if (auth.state === "awaiting_code") step = "code";
+    else if (auth.state === "awaiting_password") step = "password";
+    else if (!auth.has_credentials && !state.pendingKeys) step = "keys";
+    else step = "phone";
+  }
+  if (step === "phone" && auth.phone && !el("phoneInput").value) {
+    el("phoneInput").value = auth.phone;
+  }
+  if (step === "code") {
+    renderCodeSentText(auth.phone);
+  }
+  setAuthStep(step);
+}
+
+function showAuthError(err) {
+  const step = AUTH_ERROR_STEP[err.code];
+  if (step === "keys" && state.auth) {
+    // Telegram rejected the keys, and the server has forgotten them: ask for them again.
+    state.auth = { ...state.auth, has_credentials: false };
+    state.pendingKeys = null;
+  }
+  if (step && step !== state.authStep) {
+    renderAuthForm(state.auth || { state: "disconnected", has_credentials: false }, step);
+  }
+  setAlert("authAlert", err.message);
+}
+
+// Finds the API ID and API Hash in pasted text, e.g. the whole my.telegram.org page.
+function extractTelegramKeys(text) {
+  const found = {};
+  const labeledHash = text.match(/api[\s_-]*hash[^0-9a-f]{0,40}([0-9a-f]{32})(?![0-9a-z])/i);
+  const bareHash = text.match(/(?:^|[^0-9a-z])([0-9a-f]{32})(?![0-9a-z])/i);
+  const hash = labeledHash || bareHash;
+  if (hash) found.apiHash = hash[1].toLowerCase();
+  const labeledId = text.match(/api[\s_-]*id\D{0,40}?(\d{3,12})(?!\d)/i);
+  if (labeledId) found.apiId = labeledId[1];
+  return found;
+}
+
+function handleKeysPaste(event) {
+  const text = event.clipboardData?.getData("text") || "";
+  const found = extractTelegramKeys(text);
+  const target = event.target;
+  if (found.apiId && found.apiHash) {
+    event.preventDefault();
+    el("apiIdInput").value = found.apiId;
+    el("apiHashInput").value = found.apiHash;
+    setFieldError("apiIdError", "apiIdInput");
+    setFieldError("apiHashError", "apiHashInput");
+    showToast("Found your API ID and API Hash.");
+  } else if (target.id === "apiHashInput" && found.apiHash && text.trim().length !== 32) {
+    event.preventDefault();
+    target.value = found.apiHash;
+  } else if (target.id === "apiIdInput" && found.apiId && !/^\s*\d+\s*$/.test(text)) {
+    event.preventDefault();
+    target.value = found.apiId;
+  }
+}
+
+function readKeys() {
+  const apiId = el("apiIdInput").value.replace(/\s+/g, "");
+  const apiHash = el("apiHashInput").value.trim().toLowerCase();
+  let ok = true;
+  if (!/^\d{3,12}$/.test(apiId)) {
+    setFieldError(
+      "apiIdError",
+      "apiIdInput",
+      apiId
+        ? "The API ID is only numbers, like 1234567. Copy the number next to “App api_id”."
+        : "Paste your API ID here.",
+    );
+    ok = false;
+  } else {
+    setFieldError("apiIdError", "apiIdInput");
+  }
+  if (!/^[0-9a-f]{32}$/.test(apiHash)) {
+    setFieldError(
+      "apiHashError",
+      "apiHashInput",
+      apiHash
+        ? `The API Hash is 32 letters and numbers, and this has ${apiHash.length} characters. Copy everything next to “App api_hash”.`
+        : "Paste your API Hash here.",
+    );
+    ok = false;
+  } else {
+    setFieldError("apiHashError", "apiHashInput");
+  }
+  return ok ? { apiId: Number(apiId), apiHash } : null;
+}
+
+function readPhone() {
+  let phone = el("phoneInput").value.trim().replace(/[\s().\- ]/g, "");
+  if (phone.startsWith("00")) phone = `+${phone.slice(2)}`;
+  let problem = "";
+  if (!phone) problem = "Enter your phone number.";
+  else if (!phone.startsWith("+")) problem = "Add your country code at the start, like +1 (USA), +44 (UK) or +91 (India).";
+  else if (!/^\+\d{7,15}$/.test(phone)) problem = "That doesn't look like a full phone number. Check it and try again.";
+  setFieldError("phoneError", "phoneInput", problem);
+  return problem ? null : phone;
+}
+
+function readCode() {
+  const code = el("otpInput").value.replace(/\D/g, "");
+  const problem = code.length < 4 ? "Type the code from Telegram. It's usually 5 numbers." : "";
+  setFieldError("otpError", "otpInput", problem);
+  return problem ? null : code;
+}
+
+async function applyAuthResponse(auth) {
+  state.auth = auth;
+  renderAuthBar(auth);
+  if (auth.state === "authorized") await bootstrap();
+  else renderAuthForm(auth);
 }
 
 async function bootstrap() {
@@ -386,7 +561,7 @@ async function openSettingsModal() {
     const tmdbStatus = hubState.tmdb_configured ? "TMDB active" : "TMDB not set";
     const ffmpegStatus = hubState.ffmpeg_available
       ? "ffmpeg frame extraction active"
-      : "ffmpeg not installed (run 'brew install ffmpeg' to extract frames from files without thumbnails)";
+      : "ffmpeg not installed (on Windows, run the TeleFlix install command again; on a Mac, run 'brew install ffmpeg')";
     el("previewStatusNote").textContent = `Preview engines: ${tmdbStatus} • Adjacent Telegram posters active • ${ffmpegStatus}`;
 
     // Drop any previously saved IDs that no longer exist in accessible Telegram chats
@@ -1184,45 +1359,84 @@ async function toggleWatchlist(item, btn = null) {
 
 /* ---------- Event Listeners ---------- */
 
-el("startAuthForm").addEventListener("submit", async (e) => {
+el("apiIdInput").addEventListener("paste", handleKeysPaste);
+el("apiHashInput").addEventListener("paste", handleKeysPaste);
+
+el("keysForm").addEventListener("submit", (e) => {
   e.preventDefault();
   setAlert("authAlert", "");
-  const btn = el("sendCodeBtn");
-  const payload = { phone: el("phoneInput").value.trim() };
-  const apiId = el("apiIdInput").value.trim();
-  const apiHash = el("apiHashInput").value.trim();
-  if (apiId) payload.api_id = Number(apiId);
-  if (apiHash) payload.api_hash = apiHash;
+  const keys = readKeys();
+  if (!keys) return;
+  state.pendingKeys = keys;
+  renderAuthForm(state.auth, "phone");
+});
 
+el("changeKeysBtn").addEventListener("click", () => {
+  setAlert("authAlert", "");
+  if (state.pendingKeys) {
+    el("apiIdInput").value = String(state.pendingKeys.apiId);
+    el("apiHashInput").value = state.pendingKeys.apiHash;
+  }
+  renderAuthForm(state.auth, "keys");
+});
+
+async function requestLoginCode(btn, phone) {
+  const payload = { phone };
+  if (state.pendingKeys) {
+    payload.api_id = state.pendingKeys.apiId;
+    payload.api_hash = state.pendingKeys.apiHash;
+  }
   setButtonLoading(btn, true, "Sending code…");
   try {
     const auth = await apiFetch("/api/auth/start", { method: "POST", body: JSON.stringify(payload) });
-    renderAuthBar(auth);
-    if (auth.state === "authorized") await bootstrap();
-    else renderAuthForm(auth);
+    state.pendingKeys = null;
+    el("otpInput").value = "";
+    await applyAuthResponse(auth);
+    return true;
   } catch (err) {
-    setAlert("authAlert", err.message);
+    showAuthError(err);
+    return false;
   } finally {
     setButtonLoading(btn, false);
+  }
+}
+
+el("startAuthForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  setAlert("authAlert", "");
+  const phone = readPhone();
+  if (!phone) return;
+  await requestLoginCode(el("sendCodeBtn"), phone);
+});
+
+el("resendCodeBtn").addEventListener("click", async () => {
+  setAlert("authAlert", "");
+  const phone = state.auth?.phone;
+  if (!phone) {
+    renderAuthForm(state.auth, "phone");
+    return;
+  }
+  if (await requestLoginCode(el("resendCodeBtn"), phone)) {
+    showToast("Asked Telegram for a new code. Check your Telegram app.");
   }
 });
 
 el("verifyCodeForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   setAlert("authAlert", "");
+  const code = readCode();
+  if (!code) return;
   const btn = el("verifyCodeBtn");
-  setButtonLoading(btn, true, "Verifying…");
+  setButtonLoading(btn, true, "Signing in…");
   try {
     const auth = await apiFetch("/api/auth/verify-code", {
       method: "POST",
-      body: JSON.stringify({ code: el("otpInput").value.trim() }),
+      body: JSON.stringify({ code }),
     });
     el("otpInput").value = "";
-    renderAuthBar(auth);
-    if (auth.state === "authorized") await bootstrap();
-    else renderAuthForm(auth);
+    await applyAuthResponse(auth);
   } catch (err) {
-    setAlert("authAlert", err.message);
+    showAuthError(err);
   } finally {
     setButtonLoading(btn, false);
   }
@@ -1231,27 +1445,36 @@ el("verifyCodeForm").addEventListener("submit", async (e) => {
 el("verifyPasswordForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   setAlert("authAlert", "");
+  const password = el("passwordInput").value;
+  setFieldError("passwordError", "passwordInput", password ? "" : "Type your Telegram password.");
+  if (!password) return;
   const btn = el("verifyPasswordBtn");
   setButtonLoading(btn, true, "Unlocking…");
   try {
     const auth = await apiFetch("/api/auth/verify-password", {
       method: "POST",
-      body: JSON.stringify({ password: el("passwordInput").value }),
+      body: JSON.stringify({ password }),
     });
     el("passwordInput").value = "";
-    renderAuthBar(auth);
-    if (auth.state === "authorized") await bootstrap();
-    else renderAuthForm(auth);
+    await applyAuthResponse(auth);
   } catch (err) {
-    setAlert("authAlert", err.message);
+    showAuthError(err);
   } finally {
     setButtonLoading(btn, false);
   }
 });
 
+el("togglePasswordBtn").addEventListener("click", () => {
+  const input = el("passwordInput");
+  const show = input.type === "password";
+  input.type = show ? "text" : "password";
+  el("togglePasswordBtn").textContent = show ? "Hide" : "Show";
+});
+
 el("restartAuthBtn").addEventListener("click", () => {
   setAlert("authAlert", "");
-  renderAuthForm({ ...state.auth, state: "disconnected" });
+  el("otpInput").value = "";
+  renderAuthForm({ ...state.auth, state: "disconnected" }, "phone");
 });
 
 el("logoutBtn").addEventListener("click", async () => {
