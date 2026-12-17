@@ -3,6 +3,8 @@
 > **Your private Telegram channels, transformed into a fast Netflix-style streaming theater.**  
 > Built with **Python 3.12+**, **Telethon**, **FastAPI**, **Uvicorn**, **FFmpeg**, and **Pydantic** — stream movies and videos from private channels, groups, personal chats, and Saved Messages **without downloading full files**.
 
+**Install on:** [🍎 Mac](#-installation-macos) · [🪟 Windows](#-installation-windows-10--11) &nbsp;|&nbsp; **Then:** [First-time setup](#-first-time-setup-guide) · [Watch on your phone](#-watch-on-your-phone) · [Updating](#-updating-teleflix) · [Troubleshooting](#-troubleshooting)
+
 ---
 
 ## ✨ Key Features
@@ -26,13 +28,15 @@
   - One-click **Open in VLC** (macOS, Windows, iOS, Android), **MX Player** (Android), **Copy Link**, or a **playlist file** (`.m3u`) download.
 - ⚙️ **One-Time Setup & Live Channel Switching:**
   - Sign in once with Telegram (API ID, API Hash, Phone, OTP, and optional 2FA) — sessions stay persisted securely in `data/sessions/`.
-  - Add, switch, or remove source channels anytime under **⚙ Channels**, and your local SQLite library (`data/hub.db`) updates automatically.
+  - Add, switch, or remove source channels anytime under **Channels** in the top bar, and your local SQLite library (`data/hub.db`) updates automatically.
 
 ---
 
 ## 📋 Before You Install
 
-1. 💻 **OS:** macOS 13+ (Apple Silicon or Intel) **or** 64-bit Windows 10 / 11 (setup installs everything else TeleFlix needs).
+1. 💻 **A computer:** a Mac with macOS 13 Ventura or newer, **or** a 64-bit Windows 10 / 11 PC, connected to the internet. Setup installs everything else TeleFlix needs.
+   - **On a Mac** you need your Mac login password, and your account must be an administrator (on your own Mac it usually is). Setup is smoothest on a Mac with an Apple chip (M1 or newer) and macOS 15 Sequoia or newer. On Intel Macs and on macOS 13–14, Homebrew (which setup uses to install Python and FFmpeg) no longer fully supports your Mac, so setup can take much longer or fail. To check your Mac, open the **Apple menu → About This Mac**.
+   - **On Windows** you don't need admin rights.
 2. 🔑 **Telegram API Credentials:** Free from **[my.telegram.org/apps](https://my.telegram.org/apps)** (*API ID* and *API Hash*). TeleFlix shows you how to get them the first time it opens.
 3. 🎞️ *(Optional)* **TMDB API Key:** Free from **[themoviedb.org/settings/api](https://www.themoviedb.org/settings/api)** for movie posters, backdrops, ratings, and genre rows.
 4. 🟠 *(Optional)* **[VLC Media Player](https://www.videolan.org/vlc/):** Only needed for the **Open in VLC** button (for Blu-ray PGS image subtitles or external playback).
@@ -41,64 +45,77 @@
 
 ## 🍎 Installation (macOS)
 
-### Option 1: One-Command Install (Recommended)
+### Install in 4 Steps (Recommended)
 
-Open **Terminal** (`Cmd + Space` → `Terminal`) and run:
+1. **Open Terminal:** press **Cmd + Space**, type **terminal**, and press **Return**.
+2. **Copy this line.** On GitHub, click the copy button at the right end of the box:
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/iHacker777/TeleFlix/main/install.sh | bash
-```
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/iHacker777/TeleFlix/main/install.sh | bash
+   ```
 
-**What this does automatically:**
-1. Clones `TeleFlix` into `~/TeleFlix`.
-2. Checks Xcode Command Line Tools (`swiftc`) and Homebrew.
-3. Installs **Python 3.13** and **FFmpeg** (if missing).
-4. Creates `.venv`, installs dependencies (plus best-effort `cryptg`), and creates `.env`.
-5. Builds **`TeleFlix.app`**, installs it into `/Applications/TeleFlix.app`, and launches it.
+3. **Paste it into Terminal and press Return.** To paste, press **Cmd + V**.
+4. **Answer what it asks.** Depending on what your Mac already has, you may see some of these:
+   - **A window asking to install the "command line developer tools"** (on a Mac that has never had them): click **Install**, then **Agree**. Wait until it says the software was installed (often 5 to 20 minutes) and click **Done**. Then run the command again: click in Terminal, press the **Up arrow** key, and press **Return**.
+   - **When it shows `Password:`**, type the password you use to log in to your Mac and press **Return**. Nothing appears while you type; that's normal.
+   - **When it shows `Press RETURN/ENTER to continue`**, press **Return**.
 
-> 🌐 **Prefer opening in Chrome/Safari instead of the Mac app window?**
-> ```bash
-> curl -fsSL https://raw.githubusercontent.com/iHacker777/TeleFlix/main/install.sh | bash -s -- --web
-> ```
+Setup shows its progress in seven steps. On a new Mac it can take 15 to 30 minutes, mostly downloading; after that, running it again takes a minute or two. When it says **✅ TeleFlix is installed and running!**, TeleFlix opens and walks you through connecting your Telegram account (see the [First-Time Setup Guide](#-first-time-setup-guide)). You can then close Terminal.
 
-### Option 2: From a Cloned / Downloaded Repo
+**What setup does:**
+- Installs Apple's free **Command Line Tools**, **[Homebrew](https://brew.sh)**, **Python 3.13** and **FFmpeg** (for MKV videos and previews), skipping anything your Mac already has.
+- Downloads TeleFlix into the **TeleFlix** folder in your home folder (`~/TeleFlix`).
+- Builds **TeleFlix.app** on your Mac, puts it in your **Applications** folder, and opens it.
+- If something goes wrong, it stops and says **TeleFlix setup didn't finish**. See [Troubleshooting](#-troubleshooting), then run the command again.
+
+> 🔎 **Want to check what the command runs?** It downloads and runs [`install.sh`](install.sh) from this repository, so you can read it first.
+
+### Opening TeleFlix
+
+- Open **TeleFlix** from your **Applications** folder or **Launchpad**, or press **Cmd + Space**, type **TeleFlix**, and press **Return**. To keep it in the Dock, Control-click its Dock icon while it's open and choose **Options → Keep in Dock**.
+- TeleFlix opens in its own window after a few seconds. Leave it open while you watch, also on your phone. Quitting it (**Cmd + Q**, or closing its window) stops TeleFlix.
+- If your Mac's firewall is on, macOS may ask whether **Python** may accept incoming network connections. Click **Allow** if you want to watch on your phone (see [Watch on Your Phone](#-watch-on-your-phone)).
+
+### Uninstalling
+
+1. Quit TeleFlix (**Cmd + Q**).
+2. In **Finder**, open **Applications** and drag **TeleFlix** to the Trash.
+3. In Finder, choose **Go → Home**, then drag the **TeleFlix** folder to the Trash. This removes TeleFlix's library, watch history and Telegram sign-in on this Mac. Your Telegram account and videos aren't affected.
+4. Empty the Trash.
+
+- To also sign TeleFlix out of your Telegram account, click **Sign Out** in TeleFlix before you uninstall it, or end the **TeleFlix** session later in Telegram under **Settings > Devices**.
+- Homebrew, Python and FFmpeg stay installed, since other apps may use them.
+
+### For Developers: Install from a Git Clone
 
 ```bash
 git clone https://github.com/iHacker777/TeleFlix.git ~/TeleFlix
 cd ~/TeleFlix
 ./install.sh
 ```
-Or simply **double-click `Install TeleFlix.command`** in Finder.
 
-### Option 3: Manual Step-by-Step Setup
+Setup uses the clone as it is. You can also double-click **`Install TeleFlix.command`** in the clone.
+
+To use TeleFlix in Safari or Chrome instead of its own window, run `./install.sh --web` (or `curl -fsSL https://raw.githubusercontent.com/iHacker777/TeleFlix/main/install.sh | bash -s -- --web`). It starts the server in the background, logs to `data/server.log`, and opens `http://127.0.0.1:8000`. Stop it with `pkill -f "uvicorn app.main:app"`.
+
+### Manual Setup on a Mac
+
+You need the Command Line Tools (`xcode-select --install`) and [Homebrew](https://brew.sh).
 
 ```bash
 git clone https://github.com/iHacker777/TeleFlix.git ~/TeleFlix
 cd ~/TeleFlix
-
-# 1. Install Python 3.13 and FFmpeg (if not already installed)
 brew install python@3.13 ffmpeg
-
-# 2. Create virtual environment and install TeleFlix
-/opt/homebrew/bin/python3.13 -m venv .venv
-.venv/bin/pip install --upgrade pip
-.venv/bin/pip install -e ".[fast]"
-
-# 3. Create environment config
+"$(brew --prefix)/bin/python3.13" -m venv .venv
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install -e ".[fast]"
 cp .env.example .env
-
-# 4. Build & install TeleFlix.app (or run uvicorn directly)
-chmod +x macos/build_app.sh
 ./macos/build_app.sh
 cp -R TeleFlix.app /Applications/TeleFlix.app
 open /Applications/TeleFlix.app
 ```
 
-To run the web server manually without the Mac app:
-```bash
-.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
-Then open `http://127.0.0.1:8000`.
+To run only the server, use `.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000` and open `http://127.0.0.1:8000`.
 
 ---
 
@@ -182,11 +199,11 @@ TeleFlix shows these steps on screen the first time it opens, and checks what yo
    - Click **Open my.telegram.org**, enter your phone number with your country code, and click **Next**.
    - Telegram sends a code to your **Telegram app** (not by SMS). Enter it on the website and click **Sign In**.
    - Click **API development tools**. If you see a form, type **TeleFlix** as the App title and **teleflix** as the Short name, choose **Desktop**, and click **Create application**.
-   - Copy **App api_id** and **App api_hash** into TeleFlix and click **Continue**. *Tip:* copy the whole page (**Ctrl + A**, then **Ctrl + C**) and paste it into either box, and TeleFlix finds both.
+   - Copy **App api_id** and **App api_hash** into TeleFlix and click **Continue**. *Tip:* copy the whole page (**Ctrl + A**, then **Ctrl + C**; on a Mac, **Cmd + A**, then **Cmd + C**) and paste it into either box, and TeleFlix finds both.
 2. 📞 **Enter your phone number** with your country code (for example `+1 555 123 4567`), then click **Send me a code**.
 3. 💬 **Enter the code** Telegram sends to your Telegram app, and your **Two-Step Verification password** if your account has one. Your session is saved locally in `data/sessions/`, so you only do this once.
 4. 📺 **Choose your videos:** pick the private channels, groups, personal chats or Saved Messages that hold your videos, then click **Build My TeleFlix**.
-5. 🎨 **Add posters (optional):** click **⚙ Channels** in the top bar, paste your **TMDB API Key** (v3 key or v4 Read Access Token), and click **Apply Key** (or set `TMDB_API_KEY=` in `.env`).
+5. 🎨 **Add posters (optional):** click **Channels** in the top bar, paste your **TMDB API Key** (v3 key or v4 Read Access Token), and click **Apply Key** (or set `TMDB_API_KEY=` in `.env`).
 
 > **my.telegram.org shows "ERROR" or doesn't send a code?** Turn off any VPN or proxy, try another browser with ad blockers turned off, and don't put the word "Telegram" in the App title. If it still fails, wait a few hours: Telegram sometimes limits new apps for a while.
 
@@ -194,7 +211,7 @@ TeleFlix shows these steps on screen the first time it opens, and checks what yo
 
 ## 📱 Watch on Your Phone
 
-Keep TeleFlix running on your computer (**`TeleFlix.app`** on a Mac, the **TeleFlix server** window on Windows), then click **Mobile** at the top right of TeleFlix. It shows two tabs:
+Keep TeleFlix running on your computer (the **TeleFlix** app on a Mac, the **TeleFlix server** window on Windows) and keep the computer awake, then click **Mobile** at the top right of TeleFlix. It shows two tabs:
 
 **At home** (your phone and computer on the same Wi-Fi):
 
@@ -225,22 +242,25 @@ Videos play inside TeleFlix on the phone, or tap **Open in VLC** / **Open in Pla
 
 ## 🔄 Updating TeleFlix
 
-Your Telegram session, watch progress, watchlist, and `.env` live inside `data/` and `.env` (both git-ignored), so updating keeps everything intact:
+Updating keeps your Telegram sign-in, library, watch progress, watchlist and settings (they live in `data/` and `.env`, which updates don't touch).
 
-- 🍎 **macOS:**
-  ```bash
-  cd ~/TeleFlix && git pull && ./install.sh
-  ```
+- 🍎 **macOS:** quit TeleFlix (**Cmd + Q**), then run the [install command](#install-in-4-steps-recommended) in Terminal again. It downloads the latest TeleFlix, rebuilds the app and opens it. For a Git clone, run `git pull` and then `./install.sh`.
 - 🪟 **Windows:** run the [install command](#install-in-3-steps-recommended) again. Setup stops TeleFlix while it updates and opens it again when it's done. For a Git clone, run `git pull` and then `powershell -ExecutionPolicy Bypass -File .\install.ps1`.
 
 ---
 
-## 🛠️ Troubleshooting
+## 🧰 Troubleshooting
 
-- **⚠️ "Xcode Command Line Tools" popup appears on a new Mac:**  
-  Click **Install**, wait for it to finish, then re-run the install command.
-- **🛡️ macOS says `"TeleFlix.app" cannot be opened` / developer cannot be verified:**  
-  Right-click `/Applications/TeleFlix.app` → **Open** → **Open** (only needed once).
+- **🍎 Mac: a window asks to install the "command line developer tools":**  
+  Click **Install**, then **Agree**, and wait until it says the software was installed. Then run the install command again.
+- **🍎 Mac setup stops with `Insufficient permissions to install Homebrew`:**  
+  Homebrew needs a Mac account that's an administrator. In **System Settings → Users & Groups**, your account should say **Admin**. If it doesn't, log in to an administrator account (or ask the Mac's owner) and run the install command there.
+- **🍎 Mac setup is very slow, or stops while installing Python or FFmpeg:**  
+  On Intel Macs and on macOS 13–14, Homebrew may have to build them from source code, which can take an hour or more. Let it finish, or update to macOS 15 or newer if your Mac supports it, then run the install command again.
+- **🍎 Mac says TeleFlix "can't be opened" or "Apple could not verify" it:**  
+  Setup builds TeleFlix on your own Mac, so this is rare. On macOS 15 Sequoia or newer, try to open TeleFlix once, then open **System Settings → Privacy & Security**, scroll down, click **Open Anyway** and enter your password. On macOS 13–14, Control-click **TeleFlix** in **Applications**, choose **Open**, then **Open** again.
+- **🍎 Mac: TeleFlix says "Virtual Environment Not Found", "Server Exited Unexpectedly" or "Server Startup Timed Out":**  
+  Run the install command again. If it keeps happening, look at the log in `~/TeleFlix/data/server.log`. If it says `address already in use`, another program is using port 8000: quit that program, then open TeleFlix again.
 - **🪟 Windows setup says "TeleFlix setup didn't finish":**  
   Do what it says under **What to do** (usually: check your internet connection, or restart your PC), then run the install command again. The full log is at `%TEMP%\TeleFlix-install.log`; share it if you ask for help.
 - **📜 Windows PowerShell says running scripts is disabled (`ExecutionPolicy`):**  
@@ -263,8 +283,18 @@ Your Telegram session, watch progress, watchlist, and `.env` live inside `data/`
 
 ## 🧪 Running Tests
 
+macOS:
+
 ```bash
 cd ~/TeleFlix
-.venv/bin/pip install -e ".[dev]"
-.venv/bin/pytest -v
+.venv/bin/python -m pip install -e ".[dev]"
+.venv/bin/python -m pytest -v
+```
+
+Windows (use `python.exe -m pytest`: Smart App Control blocks the unsigned `pytest.exe` that pip creates):
+
+```powershell
+cd $HOME\TeleFlix
+.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.venv\Scripts\python.exe -m pytest -v
 ```
