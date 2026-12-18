@@ -1993,7 +1993,9 @@ a.rating-badge:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  /* Keep sheets clear of the status bar, notch and Home indicator (the Home Screen app draws under them). */
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
   background: var(--dim);
   opacity: 0;
   transition: opacity var(--dur-medium) ease;
@@ -2014,7 +2016,7 @@ a.rating-badge:focus-visible {
   flex-direction: column;
   width: min(760px, 100%);
   max-height: min(92vh, 980px);
-  max-height: min(92dvh, 980px);
+  max-height: min(92dvh, 980px, 100%);
   border-radius: var(--radius-sheet);
   background: var(--sheet-bg);
   box-shadow: var(--shadow-3);
@@ -3521,13 +3523,14 @@ video::cue {
   /* Sheets come up from the bottom, like on iPhone. */
   .sheet-backdrop {
     align-items: flex-end;
-    padding: 0;
+    padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
   }
 
+  /* The top stops below the status bar (the Home Screen app draws under it), as sheets do on iPhone. */
   .sheet {
     width: 100%;
     max-height: calc(100vh - 12px);
-    max-height: calc(100dvh - 12px);
+    max-height: calc(100dvh - max(12px, env(safe-area-inset-top) + 10px));
     border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
     transform: translateY(calc(100% * var(--m)));
     opacity: 1;
