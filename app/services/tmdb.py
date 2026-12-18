@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from dataclasses import dataclass
@@ -48,6 +49,10 @@ TMDB_GENRE_MAP: dict[int, str] = {
 class TmdbUnavailableError(Exception):
     """TMDB couldn't be reached or is busy. Worth trying again later."""
 
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
 
 @dataclass(frozen=True, slots=True)
 class TmdbMetadata:
@@ -58,13 +63,53 @@ class TmdbMetadata:
     overview: str | None
     rating: float | None
     genres: list[str]
+    # How many words at the start of the title had to be left out to find it (an uploader's tag
+    # like the "MCU" in "MCU_Lift_2024"). 0 when the whole title matched.
+    leading_words_dropped: int = 0
+
+
+# A title that still has a word of two or more letters is worth searching for.
+_HAS_WORD_RE = re.compile(r"[^\W\d_]{2,}")
+# At most this many words are left out at the start of a title that TMDB doesn't know.
+_MAX_LEADING_WORDS_DROPPED = 3
+
+
+def _retry_after_seconds(resp: httpx.Response) -> float | None:
+    try:
+        return max(0.0, float(resp.headers.get("Retry-After", "")))
+    except ValueError:
+        return None
 
 
 class TmdbClient:
     """Lightweight async TMDB lookup client supporting both v3 API keys and v4 Bearer tokens."""
 
-    def __init__(self, timeout_seconds: float = 8.0) -> None:
+    def __init__(self, timeout_seconds: float = 8.0, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.timeout_seconds = timeout_seconds
+        self._transport = transport
+        self._client: httpx.AsyncClient | None = None
+        self._client_loop: asyncio.AbstractEventLoop | None = None
+
+    def _http(self) -> httpx.AsyncClient:
+        """One client for every lookup: its connections are kept open and reused.
+
+        Opening a new connection for each lookup failed often on some networks (the connection
+        was reset while it was being set up), so a failed connect is also tried again twice.
+        """
+        loop = asyncio.get_running_loop()
+        if self._client is None or self._client.is_closed or self._client_loop is not loop:
+            self._client = httpx.AsyncClient(
+                timeout=self.timeout_seconds,
+                transport=self._transport or httpx.AsyncHTTPTransport(retries=2),
+                limits=httpx.Limits(max_connections=8, max_keepalive_connections=4, keepalive_expiry=30),
+            )
+            self._client_loop = loop
+        return self._client
+
+    async def aclose(self) -> None:
+        client, self._client = self._client, None
+        if client is not None and self._client_loop is asyncio.get_running_loop():
+            await client.aclose()
 
     @staticmethod
     def _build_auth(api_key: str) -> tuple[dict[str, str], dict[str, str]]:
@@ -74,13 +119,42 @@ class TmdbClient:
             return {"Authorization": f"Bearer {key}"}, {}
         return {}, {"api_key": key}
 
+    async def _search(
+        self,
+        client: httpx.AsyncClient,
+        endpoint: str,
+        query: str,
+        year: int | None,
+        headers: dict[str, str],
+        auth_params: dict[str, str],
+    ) -> list[dict]:
+        params: dict[str, str | int] = {**auth_params, "query": query, "include_adult": "false"}
+        if year:
+            params["first_air_date_year" if endpoint == "tv" else "year"] = year
+        try:
+            resp = await client.get(f"{_TMDB_API_BASE}/search/{endpoint}", params=params, headers=headers)
+        except httpx.HTTPError as exc:
+            raise TmdbUnavailableError(type(exc).__name__) from None
+        if resp.status_code != 200:
+            raise TmdbUnavailableError(f"HTTP {resp.status_code}", _retry_after_seconds(resp))
+        try:
+            results = resp.json().get("results") or []
+        except (ValueError, AttributeError):
+            raise TmdbUnavailableError("unexpected reply") from None
+        return [r for r in results if isinstance(r, dict) and r.get("id") is not None]
+
     async def lookup(
         self,
         api_key: str,
         title: str,
         release_year: int | None = None,
     ) -> TmdbMetadata | None:
-        """Search TMDB for a movie or TV series and return poster/backdrop metadata."""
+        """Search TMDB for a movie or TV series and return poster/backdrop metadata.
+
+        Returns None when TMDB has no match. Raises TmdbUnavailableError when TMDB can't be
+        reached, is busy or refuses the key, so the caller can try again later instead of
+        recording "no match".
+        """
         if not api_key or not title.strip():
             return None
 
@@ -91,39 +165,25 @@ class TmdbClient:
 
         endpoint = "tv" if is_tv else "movie"
         headers, auth_params = self._build_auth(api_key)
-        params: dict[str, str | int] = {
-            **auth_params,
-            "query": search_title,
-            "include_adult": "false",
-        }
-        if release_year:
-            params["first_air_date_year" if is_tv else "year"] = release_year
-
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                resp = await client.get(
-                    f"{_TMDB_API_BASE}/search/{endpoint}",
-                    params=params,
-                    headers=headers,
-                )
-                if resp.status_code != 200:
-                    logger.debug("TMDB search status=%s for %r", resp.status_code, search_title)
-                    return None
-                results = resp.json().get("results") or []
-                if not results and release_year:
-                    # Retry once without year constraint if filename year differed from release year
-                    params.pop("year", None)
-                    params.pop("first_air_date_year", None)
-                    resp = await client.get(
-                        f"{_TMDB_API_BASE}/search/{endpoint}",
-                        params=params,
-                        headers=headers,
-                    )
-                    if resp.status_code == 200:
-                        results = resp.json().get("results") or []
-        except Exception as exc:
-            logger.debug("TMDB lookup failed for %r: %s", search_title, exc)
-            return None
+        dropped = 0
+        client = self._http()
+        results = await self._search(client, endpoint, search_title, release_year, headers, auth_params)
+        if not results and release_year:
+            # The year in a file name is sometimes a year off the release date.
+            results = await self._search(client, endpoint, search_title, None, headers, auth_params)
+        if not results and release_year:
+            # Uploaders sometimes put their tag in front of the title ("MCU_Lift_2024…").
+            # Try without the first few words, only together with the year, so a match
+            # stays specific.
+            words = search_title.split()
+            for count in range(1, _MAX_LEADING_WORDS_DROPPED + 1):
+                rest = " ".join(words[count:]).lstrip(" -–—:•|")
+                if not _HAS_WORD_RE.search(rest):
+                    break
+                results = await self._search(client, endpoint, rest, release_year, headers, auth_params)
+                if results:
+                    dropped = count
+                    break
 
         if not results:
             return None
@@ -143,6 +203,7 @@ class TmdbClient:
             overview=(best.get("overview") or "").strip() or None,
             rating=round(float(vote), 1) if vote else None,
             genres=genres,
+            leading_words_dropped=dropped,
         )
 
     async def imdb_id(self, api_key: str, tmdb_id: int, media_type: str) -> str | None:
@@ -155,12 +216,11 @@ class TmdbClient:
         endpoint = "tv" if media_type == "tv" else "movie"
         headers, auth_params = self._build_auth(api_key)
         try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                resp = await client.get(
-                    f"{_TMDB_API_BASE}/{endpoint}/{int(tmdb_id)}/external_ids",
-                    params=auth_params,
-                    headers=headers,
-                )
+            resp = await self._http().get(
+                f"{_TMDB_API_BASE}/{endpoint}/{int(tmdb_id)}/external_ids",
+                params=auth_params,
+                headers=headers,
+            )
         except httpx.HTTPError as exc:
             raise TmdbUnavailableError(type(exc).__name__) from None
         if resp.status_code == 404:

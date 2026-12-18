@@ -10,6 +10,8 @@ const state = {
   settingsSearch: "",
   settingsSelectedIds: new Set(),
   navMode: "home", // "home" | "watchlist"
+  collection: null, // a Home row shown in full (See All): "top_rated", "4k", "1080p" or "720p"
+  homeScrollY: 0,
   filterChatId: "",
   searchQuery: "",
   selectedHeroKey: null,
@@ -110,9 +112,14 @@ function openSheet(id) {
   void backdrop.offsetWidth; // start the transition from the closed position
   backdrop.classList.add("is-open");
   if (!openSheets.includes(id)) openSheets.push(id);
-  document.documentElement.classList.add("sheet-open");
+  const root = document.documentElement;
+  if (!root.classList.contains("sheet-open")) root.classList.toggle("keep-gutter", window.innerWidth > root.clientWidth);
+  root.classList.add("sheet-open");
   const sheet = backdrop.querySelector(".sheet");
-  requestAnimationFrame(() => sheet?.focus({ preventScroll: true }));
+  // Focus the sheet, unless something in it (like the chosen language) already has focus.
+  requestAnimationFrame(() => {
+    if (sheet && !sheet.contains(document.activeElement)) sheet.focus({ preventScroll: true });
+  });
 }
 
 function closeSheet(id) {
@@ -122,7 +129,7 @@ function closeSheet(id) {
   backdrop.classList.add("is-closing");
   const idx = openSheets.indexOf(id);
   if (idx >= 0) openSheets.splice(idx, 1);
-  if (!openSheets.length) document.documentElement.classList.remove("sheet-open");
+  if (!openSheets.length) document.documentElement.classList.remove("sheet-open", "keep-gutter");
   clearTimeout(backdrop._closeTimer);
   backdrop._closeTimer = setTimeout(() => {
     backdrop.classList.add("hidden");
@@ -444,7 +451,9 @@ function showView(viewName) {
   state.currentView = viewName;
   el("authSection").classList.toggle("hidden", viewName !== "auth");
   el("setupSection").classList.toggle("hidden", viewName !== "setup");
-  el("hubSection").classList.toggle("hidden", viewName !== "hub");
+  // In Settings the library stays in the page, ready but not drawn, so going back is instant.
+  el("hubSection").classList.toggle("hidden", viewName !== "hub" && viewName !== "settings");
+  el("hubSection").classList.toggle("is-stashed", viewName === "settings");
   el("settingsSection").classList.toggle("hidden", viewName !== "settings");
   if (animate) {
     animateIn(el(`${viewName}Section`), [
@@ -768,6 +777,7 @@ async function bootstrap() {
     return;
   }
   const route = parseRoute();
+  state.collection = route.collection;
   await loadHubLibrary({ show: route.view !== "settings" });
   if (route.view === "settings") openSettings(route.pane);
 }
@@ -904,14 +914,18 @@ function showLibrarySkeleton() {
 }
 
 // Cards glide in when what's shown changes (first load, Home / My List, a filter or a search).
+// Only what's on screen moves: the first rows, and the first cards in each.
 function animateCards(container) {
-  const key = `${state.navMode}|${state.filterChatId}|${state.searchQuery.trim()}`;
+  const key = `${state.navMode}|${state.collection}|${state.filterChatId}|${state.searchQuery.trim()}`;
   if (state.animatedLibraryKey === key) return;
   state.animatedLibraryKey = key;
-  const groups = container.classList.contains("poster-grid") ? [container] : container.querySelectorAll(".carousel-track");
+  const isGrid = container.classList.contains("poster-grid");
+  const groups = isGrid ? [container] : Array.from(container.querySelectorAll(".carousel-track")).slice(0, ROWS_FILLED_AT_ONCE);
   groups.forEach((group, rowIndex) => {
-    Array.from(group.children).slice(0, 10).forEach((card, i) => {
-      animateIn(card, FADE_UP, { duration: 460, delay: Math.min(rowIndex, 4) * 60 + i * 35 });
+    Array.from(group.children).slice(0, isGrid ? 12 : 8).forEach((card, i) => {
+      if (!card.classList.contains("card-placeholder")) {
+        animateIn(card.querySelector(".card-lift"), FADE_UP, { duration: 460, delay: rowIndex * 60 + i * 35 });
+      }
     });
   });
 }
@@ -926,6 +940,7 @@ async function loadHubLibrary({ show = true } = {}) {
   if (state.filterChatId) params.set("chat_id", state.filterChatId);
   if (state.searchQuery.trim()) params.set("search", state.searchQuery.trim());
   if (state.navMode === "watchlist") params.set("watchlist_only", "true");
+  if (state.collection) params.set("collection", state.collection);
 
   let data;
   try {
@@ -1040,9 +1055,11 @@ function selectHero(item) {
 function createMovieCard(item) {
   const card = document.createElement("article");
   card.className = "movie-card";
+  // Rows keep their cards between updates; card._item is always the newest copy of the item.
+  card._item = item;
   card.onclick = () => {
-    selectHero(item);
-    openDetailModal(item, false);
+    selectHero(card._item);
+    openDetailModal(card._item, false);
   };
 
   const poster = document.createElement("div");
@@ -1126,8 +1143,10 @@ function createMovieCard(item) {
     for (const rating of ratings) box.appendChild(createRatingChip(rating, "card-rating"));
     info.appendChild(box);
   }
-  card.appendChild(poster);
-  card.appendChild(info);
+  const lift = document.createElement("div");
+  lift.className = "card-lift";
+  lift.append(poster, info);
+  card.appendChild(lift);
   return card;
 }
 
@@ -1208,71 +1227,275 @@ const ROW_TITLES = {
   continue: "rows.continue",
   watchlist: "nav.myList",
   recent: "rows.recent",
-  hd: "rows.hd",
+  top_rated: "rows.topRated",
+  "quality:4k": "rows.quality4k",
+  "quality:1080p": "rows.quality1080p",
+  "quality:720p": "rows.quality720p",
 };
 
+// Rows that open in full with See All, at #/browse/<collection>.
+const COLLECTION_TITLES = {
+  top_rated: "rows.topRated",
+  "4k": "rows.quality4k",
+  "1080p": "rows.quality1080p",
+  "720p": "rows.quality720p",
+};
+const COLLECTIONS = Object.keys(COLLECTION_TITLES);
+const ROW_COLLECTIONS = { top_rated: "top_rated", "quality:4k": "4k", "quality:1080p": "1080p", "quality:720p": "720p" };
+
+/* ---------- Home rows ---------- */
+
+// A library can have hundreds of cards. A row gets its cards when it comes within a screen of
+// view, and an update (a new My List item, a new language) rebuilds only the rows that changed,
+// so scrolling, hovering and coming back to Home stay smooth and every row keeps its place.
+const ROWS_FILLED_AT_ONCE = 2;
+const FIRST_CARDS = 8; // a row gets its first cards at once and the rest just after
+const PLACEHOLDER_CARDS = 6;
+const GRID_CHUNK = 24;
+let rowIds = 0;
+
+const rowFillQueue = [];
+let rowFillTimer = 0;
+const rowObserver = "IntersectionObserver" in window
+  ? new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        rowObserver.unobserve(entry.target);
+        rowFillQueue.push(entry.target);
+      }
+      scheduleRowFill();
+    }, { rootMargin: "100% 0px" })
+  : null;
+
+// One step per task (a row's first cards, or the rest of a row), so the page keeps drawing
+// frames in between.
+function scheduleRowFill() {
+  if (rowFillTimer || !rowFillQueue.length) return;
+  rowFillTimer = setTimeout(() => {
+    rowFillTimer = 0;
+    const rowEl = rowFillQueue.shift();
+    if (rowEl?.isConnected) {
+      if (!rowEl._filled) fillRow(rowEl, FIRST_CARDS);
+      else if (rowEl._partial) fillRow(rowEl);
+    }
+    scheduleRowFill();
+  }, 0);
+}
+
+// Everything a card shows: a card is rebuilt only when this changes.
+function cardSignature(item) {
+  return JSON.stringify([
+    document.documentElement.lang, item.chat_id, item.message_id, item.clean_title, item.release_year,
+    item.file_size, item.chat_name, item.quality, item.duration_seconds, item.browser_playable,
+    Math.round(item.progress_percent || 0), item.imdb_rating, item.imdb_url, item.rt_score, item.rt_url,
+    item.tmdb_rating, item.tmdb_url, bestPreviewImage(item), item.preview_url,
+  ]);
+}
+
+function createRow(key) {
+  const rowEl = document.createElement("div");
+  rowEl.className = "carousel-row";
+  rowEl.dataset.rowKey = key;
+  const header = document.createElement("div");
+  header.className = "row-header";
+  const title = document.createElement("h2");
+  title.className = "row-title";
+  title.id = `rowTitle${++rowIds}`;
+  header.appendChild(title);
+  const collection = ROW_COLLECTIONS[key];
+  if (collection) {
+    const link = document.createElement("a");
+    link.className = "row-see-all";
+    link.href = `#/browse/${collection}`;
+    link.setAttribute("aria-describedby", title.id);
+    link.innerHTML = `<span></span>${iconSvg("chevron-right")}`;
+    header.appendChild(link);
+  }
+  const track = document.createElement("div");
+  track.className = "carousel-track";
+  rowEl.append(header, track);
+  return rowEl;
+}
+
+function placeholderCard() {
+  const card = document.createElement("div");
+  card.className = "movie-card card-placeholder";
+  card.setAttribute("aria-hidden", "true");
+  card.innerHTML = '<div class="card-lift"><div class="card-poster"></div><div class="card-info"></div></div>';
+  return card;
+}
+
+function setRowItems(rowEl, row) {
+  rowEl.querySelector(".row-title").textContent = ROW_TITLES[row.key] ? t(ROW_TITLES[row.key]) : row.title;
+  const seeAll = rowEl.querySelector(".row-see-all span");
+  if (seeAll) seeAll.textContent = t("rows.seeAll");
+
+  rowEl._items = row.items;
+  const sigs = row.items.map(cardSignature);
+  const sig = sigs.join("\n");
+  if (rowEl._sig === sig) {
+    if (rowEl._filled) {
+      Array.from(rowEl.querySelector(".carousel-track").children).forEach((card, i) => { card._item = row.items[i]; });
+    }
+    return;
+  }
+  rowEl._sig = sig;
+  rowEl._cardSigs = sigs;
+  if (rowEl._filled) {
+    fillRow(rowEl);
+  } else {
+    const count = Math.min(row.items.length, PLACEHOLDER_CARDS);
+    rowEl.querySelector(".carousel-track").replaceChildren(...Array.from({ length: count }, placeholderCard));
+  }
+}
+
+function newCard(item, sig) {
+  const card = createMovieCard(item);
+  card._sig = sig;
+  return card;
+}
+
+// Puts the row's cards in (up to limit; the rest follow in a later step), reusing the ones that
+// haven't changed. The row keeps its scroll place.
+function fillRow(rowEl, limit = Infinity) {
+  const track = rowEl.querySelector(".carousel-track");
+  const items = rowEl._items;
+  const sigs = rowEl._cardSigs;
+  const count = Math.min(limit, items.length);
+  const current = rowEl._filled ? Array.from(track.children) : [];
+  const onlyLonger = rowEl._filled && current.length <= count && current.every((card, i) => card._sig === sigs[i]);
+  if (onlyLonger) {
+    // The cards in the row are still right: add the rest after them.
+    current.forEach((card, i) => { card._item = items[i]; });
+    const more = [];
+    for (let i = current.length; i < count; i++) more.push(newCard(items[i], sigs[i]));
+    track.append(...more);
+  } else {
+    const spare = new Map(current.map((card) => [card._sig, card]));
+    const left = track.scrollLeft;
+    const cards = [];
+    for (let i = 0; i < count; i++) {
+      const kept = spare.get(sigs[i]);
+      if (kept) {
+        spare.delete(sigs[i]);
+        kept._item = items[i];
+        cards.push(kept);
+      } else {
+        cards.push(newCard(items[i], sigs[i]));
+      }
+    }
+    track.replaceChildren(...cards);
+    if (left) track.scrollLeft = left;
+  }
+  rowEl._filled = true;
+  rowEl._partial = count < items.length;
+  if (rowEl._partial) {
+    rowFillQueue.push(rowEl);
+    scheduleRowFill();
+  }
+}
+
+function renderRows(rows) {
+  const container = el("hubRowsContainer");
+  const wanted = new Set(rows.map((row) => row.key));
+  const existing = new Map();
+  for (const node of Array.from(container.children)) {
+    if (node.dataset.rowKey && wanted.has(node.dataset.rowKey) && !existing.has(node.dataset.rowKey)) {
+      existing.set(node.dataset.rowKey, node);
+    } else {
+      rowObserver?.unobserve(node);
+      node.remove();
+    }
+  }
+  rows.forEach((row, index) => {
+    const rowEl = existing.get(row.key) || createRow(row.key);
+    existing.delete(row.key);
+    setRowItems(rowEl, row);
+    const at = container.children[index];
+    if (at !== rowEl) container.insertBefore(rowEl, at || null);
+    if (!rowEl._filled) {
+      if (!rowObserver) fillRow(rowEl);
+      else if (index < ROWS_FILLED_AT_ONCE) fillRow(rowEl, FIRST_CARDS);
+      else rowObserver.observe(rowEl);
+    }
+  });
+}
+
+// A long list (a See All view, My List, a search) shows its first cards at once, the rest just after.
+let gridRenderToken = 0;
+function renderGrid(items) {
+  const grid = el("hubGrid");
+  const token = ++gridRenderToken;
+  grid.replaceChildren(...items.slice(0, GRID_CHUNK).map(createMovieCard));
+  animateCards(grid);
+  let next = GRID_CHUNK;
+  const more = () => {
+    if (token !== gridRenderToken || next >= items.length) return;
+    grid.append(...items.slice(next, next + GRID_CHUNK).map(createMovieCard));
+    next += GRID_CHUNK;
+    setTimeout(more, 0);
+  };
+  setTimeout(more, 0);
+}
+
+function renderCollectionTabs() {
+  const tabs = el("collectionTabs");
+  tabs.classList.toggle("hidden", !state.collection);
+  for (const link of tabs.querySelectorAll("a[data-collection]")) {
+    const on = link.dataset.collection === state.collection;
+    link.classList.toggle("active", on);
+    if (on) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+}
+
 function renderHub(data) {
-  const isFiltered = Boolean(state.filterChatId || state.searchQuery.trim() || state.navMode === "watchlist");
+  const isFiltered = Boolean(state.collection || state.filterChatId || state.searchQuery.trim() || state.navMode === "watchlist");
   const rowsContainer = el("hubRowsContainer");
   const gridSection = el("hubGridSection");
   const emptyState = el("hubEmptyState");
 
-  rowsContainer.innerHTML = "";
-  el("hubGrid").innerHTML = "";
-
   if (!isFiltered && data.items.length === 0) {
     el("heroSection").classList.add("hidden");
     gridSection.classList.add("hidden");
+    rowsContainer.replaceChildren();
     emptyState.classList.remove("hidden");
     return;
   }
   emptyState.classList.add("hidden");
 
   if (isFiltered) {
-    el("heroSection").classList.add("hidden");
+    // Home stays in the page, ready but not drawn, so going back to it is instant.
+    el("heroSection").classList.add("is-stashed");
+    rowsContainer.classList.add("is-stashed");
+    rowsContainer.querySelectorAll(":scope > :not(.carousel-row)").forEach((node) => node.remove());
     gridSection.classList.remove("hidden");
-    el("hubGridTitle").textContent =
-      state.navMode === "watchlist"
+    renderCollectionTabs();
+    el("clearFiltersBtn").classList.toggle("hidden", Boolean(state.collection));
+    el("hubGridTitle").textContent = state.collection
+      ? t("hub.collectionCount", { name: t(COLLECTION_TITLES[state.collection]), count: data.total })
+      : state.navMode === "watchlist"
         ? t("hub.myListCount", { count: data.total })
         : t("hub.matchingCount", { count: data.total });
     if (data.items.length === 0) {
-      el("hubGrid").innerHTML = `<p class="muted">${escapeHtml(t("hub.noMatches"))}</p>`;
+      gridRenderToken++;
+      el("hubGrid").innerHTML = `<p class="muted">${escapeHtml(t(state.collection ? "hub.collectionEmpty" : "hub.noMatches"))}</p>`;
     } else {
-      for (const item of data.items) {
-        el("hubGrid").appendChild(createMovieCard(item));
-      }
-      animateCards(el("hubGrid"));
+      renderGrid(data.items);
     }
     return;
   }
 
   gridSection.classList.add("hidden");
+  gridRenderToken++;
+  el("hubGrid").replaceChildren();
+  el("heroSection").classList.remove("is-stashed");
+  rowsContainer.classList.remove("is-stashed");
   const selectedHero = state.selectedHeroKey
     ? data.items.find((i) => `${i.chat_id}:${i.message_id}` === state.selectedHeroKey)
     : null;
   renderHero(selectedHero || data.hero);
-
-  for (const row of data.rows) {
-    const rowEl = document.createElement("div");
-    rowEl.className = "carousel-row";
-
-    const header = document.createElement("div");
-    header.className = "row-header";
-    const h2 = document.createElement("h2");
-    h2.className = "row-title";
-    h2.textContent = ROW_TITLES[row.key] ? t(ROW_TITLES[row.key]) : row.title;
-    header.appendChild(h2);
-
-    const track = document.createElement("div");
-    track.className = "carousel-track";
-    for (const item of row.items) {
-      track.appendChild(createMovieCard(item));
-    }
-
-    rowEl.appendChild(header);
-    rowEl.appendChild(track);
-    rowsContainer.appendChild(rowEl);
-  }
+  renderRows(data.rows);
   animateCards(rowsContainer);
 }
 
@@ -2134,11 +2357,13 @@ window.addEventListener("teleflix:languagechange", () => {
 const SETTINGS_PANES = ["language", "channels", "movie-info", "find-movie", "phone", "account"];
 const wideScreen = window.matchMedia("(min-width: 761px)");
 
-// Addresses: #/settings and #/settings/<pane>; anything else is the library.
+// Addresses: #/settings and #/settings/<pane>; #/browse/<collection> for a Home row in full
+// (See All); anything else is the library.
 function parseRoute() {
-  const [section, pane] = location.hash.replace(/^#\/?/, "").split("/");
-  if (section === "settings") return { view: "settings", pane: SETTINGS_PANES.includes(pane) ? pane : null };
-  return { view: "library", pane: null };
+  const [section, sub] = location.hash.replace(/^#\/?/, "").split("/");
+  if (section === "settings") return { view: "settings", pane: SETTINGS_PANES.includes(sub) ? sub : null, collection: null };
+  if (section === "browse" && COLLECTIONS.includes(sub)) return { view: "library", pane: null, collection: sub };
+  return { view: "library", pane: null, collection: null };
 }
 
 function clearRoute() {
@@ -2157,9 +2382,42 @@ async function route() {
       return;
     }
     openSettings(target.pane);
-  } else if (state.currentView === "settings") {
-    await loadHubLibrary();
+    return;
   }
+  const changed = target.collection !== state.collection;
+  if (!changed && state.currentView !== "settings") return;
+  if (changed && target.collection && !canUseLibrary()) {
+    clearRoute();
+    return;
+  }
+  const leavingHome = changed && !state.collection && state.currentView === "hub";
+  if (leavingHome) state.homeScrollY = window.scrollY;
+  state.collection = target.collection;
+  if (target.collection) {
+    // A See All view is part of Home, without a search.
+    state.navMode = "home";
+    state.searchQuery = "";
+    el("hubSearchInput").value = "";
+    markNavTab();
+  }
+  await loadHubLibrary();
+  if (changed) {
+    const top = target.collection || state.navMode !== "home" ? 0 : state.homeScrollY;
+    window.scrollTo({ top, behavior: "instant" });
+  }
+}
+
+function markNavTab() {
+  for (const b of el("hubNavLinks").querySelectorAll(".nav-link")) {
+    b.classList.toggle("active", b.dataset.nav === state.navMode);
+  }
+}
+
+// Shows the library as the navbar now says, leaving Settings or a See All view if one is open.
+function showLibraryView() {
+  const current = parseRoute();
+  if (current.view !== "library" || current.collection) location.hash = "#/";
+  else loadHubLibrary();
 }
 
 window.addEventListener("hashchange", () => {
@@ -2436,20 +2694,16 @@ el("logoHome").addEventListener("click", () => {
   state.searchQuery = "";
   state.selectedHeroKey = null;
   el("hubSearchInput").value = "";
-  for (const b of el("hubNavLinks").querySelectorAll(".nav-link")) {
-    b.classList.toggle("active", b.dataset.nav === "home");
-  }
-  if (parseRoute().view === "settings") location.hash = "#/";
-  else loadHubLibrary();
+  markNavTab();
+  showLibraryView();
 });
 
 el("hubNavLinks").addEventListener("click", (e) => {
   const btn = e.target.closest(".nav-link");
   if (!btn) return;
   state.navMode = btn.dataset.nav;
-  for (const b of el("hubNavLinks").querySelectorAll(".nav-link")) b.classList.remove("active");
-  btn.classList.add("active");
-  loadHubLibrary();
+  markNavTab();
+  showLibraryView();
 });
 
 el("sourceFilterSelect").addEventListener("change", (e) => {
@@ -2459,6 +2713,11 @@ el("sourceFilterSelect").addEventListener("change", (e) => {
 
 el("hubSearchInput").addEventListener("input", (e) => {
   state.searchQuery = e.target.value;
+  if (state.collection) {
+    // Searching looks through the whole library.
+    state.collection = null;
+    history.replaceState(null, "", "#/");
+  }
   clearTimeout(loadHubLibrary._timer);
   loadHubLibrary._timer = setTimeout(loadHubLibrary, 220);
 });
@@ -2469,10 +2728,8 @@ el("clearFiltersBtn").addEventListener("click", () => {
   state.searchQuery = "";
   el("hubSearchInput").value = "";
   el("sourceFilterSelect").value = "";
-  for (const b of el("hubNavLinks").querySelectorAll(".nav-link")) {
-    b.classList.toggle("active", b.dataset.nav === "home");
-  }
-  loadHubLibrary();
+  markNavTab();
+  showLibraryView();
 });
 
 // Modal close & playback progress tracking

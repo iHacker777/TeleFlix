@@ -104,6 +104,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             yield
         finally:
             await hub_sync.stop_ratings_refresh()
+            await hub_sync.tmdb_client.aclose()
             await hls_manager.cleanup_all()
             await session_manager.shutdown()
 

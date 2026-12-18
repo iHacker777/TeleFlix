@@ -20,6 +20,7 @@ from app.models import (
     WatchlistRequest,
     WatchProgressRequest,
 )
+from app.services.library_groups import Collection
 from app.services.media_library import MediaNotFoundError
 from app.services.omdb import OmdbError, OmdbKeyError
 
@@ -66,13 +67,18 @@ async def get_hub_library(
     search: str | None = Query(default=None, max_length=120),
     quality: str | None = Query(default=None, max_length=20),
     watchlist_only: bool = Query(default=False),
+    collection: Collection | None = Query(default=None),
 ) -> HubLibraryResponse:
-    """Return Netflix-style TeleFlix rows, hero item, and filtered catalog."""
+    """Return Netflix-style TeleFlix rows, hero item, and filtered catalog.
+
+    collection: one Home row in full ("top_rated", "4k", "1080p" or "720p" for 720p and below).
+    """
     return await request.app.state.hub_sync.get_library(
         chat_id=chat_id,
         search=search,
         quality=quality,
         watchlist_only=watchlist_only,
+        collection=collection,
     )
 
 
@@ -106,6 +112,7 @@ async def update_hub_settings(payload: HubSettingsRequest, request: Request) -> 
         hub_store.set_config("tmdb_api_key", clean_key)
         if clean_key:
             hub_store.reset_tmdb_checks()
+            hub_sync.resume_tmdb_lookups()
 
     await hub_sync.enrich_pending_metadata()
     return await hub_sync.get_state()

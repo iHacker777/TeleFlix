@@ -24,7 +24,8 @@ Built with Python 3.12+, Telethon, FastAPI, Uvicorn, FFmpeg and Pydantic.
 - **Desktop app on macOS and Windows.** On a Mac, `TeleFlix.app` starts the local server (`http://127.0.0.1:8000`) and opens TeleFlix in its own window, with full-screen support. Quitting the app stops the server. On Windows, the Start menu shortcut starts the server and opens TeleFlix in its own window.
 - **Fast streaming from Telegram.** HTTP range requests (`206 Partial Content`) over Telethon's `iter_download`, with 4 KiB-aligned offsets and automatic `file_reference` refresh. An in-memory header and tail cache, an asynchronous read-ahead buffer and native decryption (`cryptg` where available, otherwise Python's built-in OpenSSL) give fast start-up and seeking in the browser and in VLC.
 - **Built-in player.** Direct playback for `.mp4` and `.mov` files, and on-demand FFmpeg HLS for `.mkv` files with surround audio (EAC3, DD+ 5.1, DTS, AC3). Hardware encoding is detected automatically: Apple VideoToolbox on macOS; NVIDIA NVENC, Intel Quick Sync or AMD AMF on Windows, with a `libx264` fallback. Audio tracks and text subtitles can be switched during playback, and the selected tracks and playback position are saved for each title (Continue Watching).
-- **Posters and artwork.** Posters, backdrops, ratings, descriptions and genre rows from TMDB (optional API key), poster photos posted next to a video in Telegram, Telegram thumbnails, or frames extracted with FFmpeg.
+- **Posters and artwork.** Posters, backdrops, ratings, descriptions and genre rows from TMDB (optional API key), poster photos posted next to a video in Telegram, Telegram thumbnails, or frames extracted with FFmpeg. TeleFlix reads each title and year from the file name, ignoring quality tags and uploader tags at the start such as `@ChannelName` or `www.example.com`. A lookup that fails because TMDB cannot be reached is retried later rather than recorded as "no match".
+- **Browse by rating and picture quality.** Home has a **Top Rated** row, ordered by the average of the IMDb, Rotten Tomatoes and TMDB scores that are known for each title (each on a 100-point scale), and rows for **4K Ultra HD**, **1080p Full HD** and **720p & Below**, based on the quality tag in the file name (such as `2160p` or `1080p`). **See All** opens the complete list, with tabs to switch between the four. Top Rated lists each movie once; the quality rows list every file, so a movie available in 4K and 1080p appears in both.
 - **IMDb and Rotten Tomatoes ratings.** With an optional OMDb API key, each card shows its IMDb rating and Rotten Tomatoes score with the sites' logos (scores under 50% in red), and clicking one opens the title's page on that site. When only one of the two is known, the TMDB rating fills the second line; a movie's details show all three. Ratings are saved locally and refreshed every few days for new releases and monthly for older titles.
 - **Phone access.** The **Mobile** window shows a QR code that opens TeleFlix on any iPhone or Android phone on the same Wi-Fi network, with nothing to install on the phone. On Windows, it detects firewall and network settings that block phones and can fix them. Its **Anywhere** tab sets up Tailscale (free) for access away from home. TeleFlix can also be added to the phone's Home Screen.
 - **External players.** Open videos in VLC (macOS, Windows, iOS, Android) or MX Player (Android), copy the stream link, or download an `.m3u` playlist file.
@@ -315,6 +316,14 @@ This affects older TeleFlix installations; run the install command again to upda
 - `uvicorn.exe`: start TeleFlix from its Start menu shortcut or `Start TeleFlix.bat`, or run `.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000`.
 - `cryptg…pyd`: run `.venv\Scripts\python.exe -m pip uninstall cryptg`. TeleFlix then uses Python's built-in OpenSSL, and the server log shows `Telegram decryption backend: OpenSSL …`.
 - `rustc.exe`: pip checks for a Rust compiler during installs. This is harmless, and `install.ps1` hides Rust from pip.
+
+### Library
+
+**A movie has no poster, or is missing from Top Rated.**
+TeleFlix finds posters and ratings on TMDB using the title and year in the file name, so check that a TMDB key is saved under **Settings > Movie Info & Ratings**. If TMDB could not be reached, TeleFlix pauses briefly and tries again on its own. To check every unmatched title again right away, click **Apply Key** with the same key. A file whose name has no year and starts with extra words (for example `MCU Lift.mkv`) may still not be found: without a year, TeleFlix cannot reliably tell the extra words from the title, so it does not guess.
+
+**A movie is missing from the 4K, 1080p or 720p rows.**
+These rows use the quality tag in the file name (`2160p`, `4K`, `UHD`, `1080p`, `720p`, `480p` or `360p`). Files without one appear only in the other rows.
 
 ### Phone Access
 

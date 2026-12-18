@@ -22,12 +22,13 @@ from app.models import (
 )
 from app.services.cache import MediaMetadataCache
 from app.services.hub_store import HubStore
+from app.services.library_groups import Collection, in_collection, top_rated
 from app.services.media_inspector import inspect_video_message
 from app.services.media_library import MediaNotFoundError
 from app.services.omdb import IMDB_ID_RE, OmdbClient, OmdbError, OmdbKeyError
 from app.services.preview_extractor import PreviewExtractor
 from app.services.telegram_client import TelegramAuthError, TelegramSessionManager
-from app.services.title_parser import parse_media_title
+from app.services.title_parser import PARSER_VERSION, parse_media_title
 from app.services.tmdb import TmdbClient, TmdbUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -41,6 +42,10 @@ _RATINGS_RETRY_NOT_FOUND = timedelta(days=7)  # OMDb had no ratings yet
 _RATINGS_PAUSE_AFTER_LIMIT = timedelta(hours=1)  # OMDb's daily limit was reached
 _RATINGS_PAUSE_AFTER_BAD_KEY = timedelta(minutes=10)  # e.g. a new key whose email link isn't clicked yet
 _RATINGS_BATCH_TITLES = 40
+# TMDB couldn't be reached or was busy: wait this long (or as long as it asks) before trying again.
+_TMDB_PAUSE_AFTER_FAILURE = timedelta(seconds=30)
+_TMDB_LONGEST_PAUSE = timedelta(minutes=10)
+_PARSER_VERSION_KEY = "title_parser_version"
 
 
 def _ratings_due(row: dict[str, Any], now: datetime) -> bool:
@@ -93,6 +98,8 @@ class HubSyncService:
         self._ratings_task: asyncio.Task[None] | None = None
         self._ratings_status: str | None = None
         self._ratings_paused_until: datetime | None = None
+        self._tmdb_paused_until: datetime | None = None
+        self._titles_current = False
 
     def get_effective_tmdb_key(self) -> str | None:
         return self.settings.tmdb_api_key or self.hub_store.get_config("tmdb_api_key")
@@ -509,10 +516,56 @@ class HubSyncService:
         )
         return upserted
 
+    def refresh_parsed_titles(self) -> int:
+        """Once per title-parser version: read every title again from its file name.
+
+        Files indexed by an older TeleFlix keep the title it read then (like "@WMR Dont Breathe").
+        Titles that change are looked up on TMDB again, and so is every title without a match,
+        because an older TeleFlix saved "no match" when TMDB was only busy. Returns how many
+        titles changed.
+        """
+        if self._titles_current:
+            return 0
+        self._titles_current = True
+        if self.hub_store.get_config(_PARSER_VERSION_KEY) == str(PARSER_VERSION):
+            return 0
+        updates: list[dict[str, Any]] = []
+        for row in self.hub_store.list_media():
+            parsed = parse_media_title(str(row["file_name"]), row.get("caption"))
+            if (parsed.clean_title, parsed.release_year, parsed.quality, parsed.tags) != (
+                row["clean_title"], row.get("release_year"), row.get("quality"), list(row.get("tags") or []),
+            ):
+                updates.append({
+                    "chat_id": int(row["chat_id"]),
+                    "message_id": int(row["message_id"]),
+                    "clean_title": parsed.clean_title,
+                    "release_year": parsed.release_year,
+                    "quality": parsed.quality,
+                    "tags_json": json.dumps(parsed.tags),
+                })
+        self.hub_store.update_parsed_titles(updates)
+        self.hub_store.reset_tmdb_checks()
+        self.hub_store.set_config(_PARSER_VERSION_KEY, str(PARSER_VERSION))
+        if updates:
+            logger.info("Read %d titles again with the newer title reader.", len(updates))
+        return len(updates)
+
+    def resume_tmdb_lookups(self) -> None:
+        """A new TMDB key: look titles up now rather than after a pause."""
+        self._tmdb_paused_until = None
+
     async def enrich_pending_tmdb(self, limit: int = 50) -> int:
-        """Enrich un-checked TeleFlix items with TMDB posters, backdrops, ratings, and genres."""
+        """Enrich un-checked TeleFlix items with TMDB posters, backdrops, ratings, and genres.
+
+        A title is marked as checked only when TMDB answered. When TMDB can't be reached or is
+        busy, the rest wait for the next try, after a short pause.
+        """
+        self.refresh_parsed_titles()
         api_key = self.get_effective_tmdb_key()
         if not api_key:
+            return 0
+        now = datetime.now(timezone.utc)
+        if self._tmdb_paused_until and now < self._tmdb_paused_until:
             return 0
 
         pending = [r for r in self.hub_store.list_media() if not r.get("tmdb_checked")][:limit]
@@ -521,19 +574,33 @@ class HubSyncService:
 
         sem = asyncio.Semaphore(4)
         enriched = 0
+        stop = False
 
         async def _enrich_one(row: dict[str, Any]) -> None:
-            nonlocal enriched
+            nonlocal enriched, stop
             async with sem:
-                meta = await self.tmdb_client.lookup(
-                    api_key,
-                    row["clean_title"],
-                    row.get("release_year"),
-                )
+                if stop:
+                    return
+                try:
+                    meta = await self.tmdb_client.lookup(
+                        api_key,
+                        row["clean_title"],
+                        row.get("release_year"),
+                    )
+                except TmdbUnavailableError as exc:
+                    if not stop:
+                        stop = True
+                        wait = _TMDB_PAUSE_AFTER_FAILURE
+                        if exc.retry_after:
+                            wait = max(wait, timedelta(seconds=exc.retry_after))
+                        self._tmdb_paused_until = datetime.now(timezone.utc) + min(wait, _TMDB_LONGEST_PAUSE)
+                        logger.info("TMDB is unavailable (%s); posters will be looked up again shortly.", exc)
+                    return
+            chat_id, message_id = int(row["chat_id"]), int(row["message_id"])
             if meta is not None:
                 self.hub_store.update_tmdb_metadata(
-                    int(row["chat_id"]),
-                    int(row["message_id"]),
+                    chat_id,
+                    message_id,
                     tmdb_id=meta.tmdb_id,
                     tmdb_media_type=meta.media_type,
                     tmdb_poster_url=meta.poster_url,
@@ -542,11 +609,17 @@ class HubSyncService:
                     tmdb_rating=meta.rating,
                     tmdb_genres=meta.genres,
                 )
+                if meta.leading_words_dropped:
+                    # TMDB found it without the uploader's tag in front ("MCU Lift" is "Lift").
+                    words = str(row["clean_title"]).split()
+                    title = " ".join(words[meta.leading_words_dropped:]).lstrip(" -–—:•|")
+                    if title:
+                        self.hub_store.set_clean_title(chat_id, message_id, title)
                 enriched += 1
             else:
                 self.hub_store.update_tmdb_metadata(
-                    int(row["chat_id"]),
-                    int(row["message_id"]),
+                    chat_id,
+                    message_id,
                     tmdb_id=None,
                     tmdb_media_type=None,
                     tmdb_poster_url=None,
@@ -699,9 +772,11 @@ class HubSyncService:
         search: str | None = None,
         quality: str | None = None,
         watchlist_only: bool = False,
+        collection: Collection | None = None,
     ) -> HubLibraryResponse:
         """Build Netflix-style TeleFlix payload from the local SQLite catalog."""
         await self.ensure_live_listener()
+        self.refresh_parsed_titles()
         if self.get_effective_tmdb_key():
             await self.enrich_pending_tmdb()
         self.schedule_ratings_refresh()
@@ -722,6 +797,8 @@ class HubSyncService:
                 watchlist_only=watchlist_only,
             )
             filtered_items = [self._row_to_hub_item(r) for r in raw_filtered]
+        if collection:
+            filtered_items = in_collection(filtered_items, collection)
 
         # Hero: newest item with TMDB backdrop or thumbnail, fallback to newest item
         hero = next(
@@ -757,10 +834,14 @@ class HubSyncService:
                 if src_items:
                     rows.append(HubRow(key=f"source:{src.chat_id}", title=src.title, items=src_items))
 
-        # Quality / player buckets
-        uhd_items = [item for item in all_items if (item.quality or "").lower() in {"4k", "2160p", "1080p"}][:24]
-        if uhd_items and len(all_items) > 4:
-            rows.append(HubRow(key="hd", title="HD & 4K Movies", items=uhd_items))
+        # Top Rated, then one row for each picture quality. Each has a See All view (collection=...).
+        best = top_rated(all_items)[:24]
+        if best:
+            rows.append(HubRow(key="top_rated", title="Top Rated", items=best))
+        for key, title in (("4k", "4K"), ("1080p", "1080p"), ("720p", "720p & Below")):
+            group = in_collection(all_items, key)[:24]
+            if group:
+                rows.append(HubRow(key=f"quality:{key}", title=title, items=group))
 
         # TMDB genre + caption hashtag rows
         tag_groups: dict[str, list[HubMediaItem]] = {}

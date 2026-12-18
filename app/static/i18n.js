@@ -16,7 +16,7 @@ const I18n = (() => {
   ];
   const FALLBACK = "en";
   const STORAGE_KEY = "teleflix.language";
-  const VERSION = "12";
+  const VERSION = "13";
   const catalogs = {};
   let locale = FALLBACK;
   let pluralRules = new Intl.PluralRules(FALLBACK);
@@ -50,11 +50,35 @@ const I18n = (() => {
   }
 
   // Region formats follow the browser when its language matches (en-IN dates for English in India).
+  let formatTag = null;
   function formatLocale() {
-    for (const tag of navigator.languages || []) {
-      if (String(tag).toLowerCase().split("-")[0] === locale) return tag;
+    if (formatTag?.locale === locale) return formatTag.tag;
+    let tag = locale;
+    for (const preferred of navigator.languages || []) {
+      if (String(preferred).toLowerCase().split("-")[0] === locale) {
+        tag = preferred;
+        break;
+      }
     }
-    return locale;
+    formatTag = { locale, tag };
+    return tag;
+  }
+  window.addEventListener("languagechange", () => {
+    formatTag = null;
+  });
+
+  // Making an Intl formatter is slow and a library page formats thousands of numbers, so each
+  // formatter is made once per language and options, then reused.
+  const formatters = new Map();
+  function formatter(Kind, options) {
+    const tag = formatLocale();
+    const key = `${Kind.name}|${tag}|${JSON.stringify(options)}`;
+    let made = formatters.get(key);
+    if (!made) {
+      made = new Kind(tag, options);
+      formatters.set(key, made);
+    }
+    return made;
   }
 
   function raw(key) {
@@ -75,7 +99,7 @@ const I18n = (() => {
   }
 
   function formatNumber(value, options) {
-    return new Intl.NumberFormat(formatLocale(), options).format(value);
+    return formatter(Intl.NumberFormat, options).format(value);
   }
 
   function fill(text, params, escape) {
@@ -176,13 +200,13 @@ const I18n = (() => {
   function formatDate(iso, options = { year: "numeric", month: "short", day: "numeric" }) {
     const date = new Date(iso);
     if (Number.isNaN(date.getTime())) return "";
-    return new Intl.DateTimeFormat(formatLocale(), options).format(date);
+    return formatter(Intl.DateTimeFormat, options).format(date);
   }
 
   // "A, B and C" inside a sentence; type "unit" for a plain list of tags such as genres ("A, B, C").
   function formatList(items, { type = "conjunction" } = {}) {
     if (typeof Intl.ListFormat === "function") {
-      return new Intl.ListFormat(formatLocale(), { style: type === "unit" ? "short" : "long", type }).format(items);
+      return formatter(Intl.ListFormat, { style: type === "unit" ? "short" : "long", type }).format(items);
     }
     return items.join(", ");
   }
@@ -200,14 +224,26 @@ const I18n = (() => {
     });
   }
 
-  // A running time such as "2h 15m", in the language's short form.
+  // A running time such as "2h 15m", in the language's short form. Made once per length and language.
+  const durations = new Map();
   function formatDuration(totalSeconds) {
+    const key = `${formatLocale()}|${totalSeconds}`;
+    let text = durations.get(key);
+    if (text === undefined) {
+      if (durations.size > 5000) durations.clear();
+      text = makeDuration(totalSeconds);
+      durations.set(key, text);
+    }
+    return text;
+  }
+
+  function makeDuration(totalSeconds) {
     const h = Math.floor(totalSeconds / 3600);
     const m = Math.floor((totalSeconds % 3600) / 60);
     const s = totalSeconds % 60;
     const parts = h ? { hours: h, minutes: m || undefined } : m ? { minutes: m } : { seconds: s };
     if (typeof Intl.DurationFormat === "function") {
-      return new Intl.DurationFormat(formatLocale(), { style: "narrow" }).format(parts);
+      return formatter(Intl.DurationFormat, { style: "narrow" }).format(parts);
     }
     return Object.entries(parts)
       .filter(([, v]) => v)

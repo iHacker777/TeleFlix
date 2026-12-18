@@ -151,6 +151,11 @@ html.sheet-open {
   overflow: hidden;
 }
 
+/* A sheet locks scrolling: keep the scrollbar's space, so the page doesn't reflow under it. */
+html.sheet-open.keep-gutter {
+  scrollbar-gutter: stable;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -1564,18 +1569,78 @@ a.rating-badge:active {
 .hub-rows {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 20px;
+  gap: 2px;
+  padding-top: 14px;
 }
 
+/* Rows off screen skip layout and painting, so a big library scrolls and hovers smoothly.
+   (The top padding leaves room for the See All link's focus ring.) */
 .carousel-row {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  padding-top: 6px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 300px;
 }
 
 .row-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
   padding: 0 var(--page-x);
+}
+
+.row-see-all {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  min-height: 28px;
+  padding: 0 2px 0 8px;
+  border-radius: 8px;
+  color: var(--accent-text);
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.row-see-all .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.row-see-all:hover {
+  text-decoration: none;
+  opacity: 0.75;
+}
+
+.row-see-all:active {
+  opacity: 0.55;
+}
+
+/* The collections, at the top of a See All view. */
+.collection-tabs {
+  display: flex;
+  gap: 8px;
+  margin: -4px calc(-1 * var(--page-x)) 20px;
+  padding: 4px var(--page-x);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.collection-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.collection-tabs .pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  white-space: nowrap;
+  text-decoration: none;
 }
 
 .row-title {
@@ -1604,16 +1669,69 @@ a.rating-badge:active {
   cursor: pointer;
   border-radius: var(--radius-l);
   outline: none;
+}
+
+/* A hovered or pressed card moves its inside, not itself: moving the card, which is also the
+   row's snap point, made the browser redo the whole page's layers on every hover. */
+.card-lift {
+  position: relative;
+  isolation: isolate;
   transition: transform var(--dur-spring) var(--ease-spring);
 }
 
-.movie-card:hover {
+/* The bigger shadow under a hovered poster fades in. Fading a layer is cheap; animating
+   box-shadow itself would repaint the card on every frame. */
+.card-lift::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-2);
+  opacity: 0;
+  transition: opacity var(--dur-medium) ease;
+  pointer-events: none;
+}
+
+.movie-card:hover .card-lift {
   transform: translateY(calc(-3px * var(--m))) scale(calc(1 + 0.02 * var(--m)));
 }
 
-.movie-card:active {
+.movie-card:hover .card-lift::before {
+  opacity: 1;
+}
+
+.movie-card:active .card-lift {
   transform: scale(calc(1 - 0.03 * var(--m)));
   transition-duration: var(--dur-press);
+}
+
+/* Home while My List, a See All view or Settings is shown: kept ready in the page but not drawn
+   (and hidden from screen readers and the keyboard), so going back to it doesn't rebuild it. */
+.is-stashed {
+  content-visibility: hidden;
+  height: 0 !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+}
+
+@supports not (content-visibility: hidden) {
+  .is-stashed {
+    display: none !important;
+  }
+}
+
+/* Stand-ins that hold a row's place until its cards are put in. */
+.card-placeholder {
+  pointer-events: none;
+}
+
+.card-placeholder .card-poster {
+  background: var(--fill-2);
+  box-shadow: none;
 }
 
 .movie-card:focus-visible .card-poster {
@@ -1628,11 +1746,6 @@ a.rating-badge:active {
   overflow: hidden;
   background: linear-gradient(135deg, var(--surface-3), var(--surface-2));
   box-shadow: var(--shadow-1);
-  transition: box-shadow var(--dur-medium) ease;
-}
-
-.movie-card:hover .card-poster {
-  box-shadow: var(--shadow-2);
 }
 
 .card-poster img {
@@ -1640,7 +1753,6 @@ a.rating-badge:active {
   height: 100%;
   object-fit: cover;
   display: block;
-  transition: transform var(--dur-spring) var(--ease-spring), opacity var(--dur-medium) ease;
 }
 
 .poster-fallback {
@@ -1809,7 +1921,7 @@ a.rating-badge:focus-visible {
 }
 
 /* Pressing a rating presses the rating, not the whole card. */
-.movie-card:has(.card-rating:active) {
+.movie-card:has(.card-rating:active) .card-lift {
   transform: none;
 }
 
