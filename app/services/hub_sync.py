@@ -3,8 +3,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from telethon import errors, events
 from telethon.tl import types
@@ -23,12 +24,45 @@ from app.services.cache import MediaMetadataCache
 from app.services.hub_store import HubStore
 from app.services.media_inspector import inspect_video_message
 from app.services.media_library import MediaNotFoundError
+from app.services.omdb import IMDB_ID_RE, OmdbClient, OmdbError, OmdbKeyError
 from app.services.preview_extractor import PreviewExtractor
 from app.services.telegram_client import TelegramAuthError, TelegramSessionManager
 from app.services.title_parser import parse_media_title
-from app.services.tmdb import TmdbClient
+from app.services.tmdb import TmdbClient, TmdbUnavailableError
 
 logger = logging.getLogger(__name__)
+
+# How often saved IMDb and Rotten Tomatoes ratings are looked up again. New releases change
+# quickly; older titles barely move. A free OMDb key allows 1,000 lookups a day.
+_RATINGS_REFRESH_RECENT = timedelta(days=3)  # released this year or last year
+_RATINGS_REFRESH_UNKNOWN_YEAR = timedelta(days=14)
+_RATINGS_REFRESH_OLDER = timedelta(days=30)
+_RATINGS_RETRY_NOT_FOUND = timedelta(days=7)  # OMDb had no ratings yet
+_RATINGS_PAUSE_AFTER_LIMIT = timedelta(hours=1)  # OMDb's daily limit was reached
+_RATINGS_PAUSE_AFTER_BAD_KEY = timedelta(minutes=10)  # e.g. a new key whose email link isn't clicked yet
+_RATINGS_BATCH_TITLES = 40
+
+
+def _ratings_due(row: dict[str, Any], now: datetime) -> bool:
+    """True when a matched title has no saved ratings yet or they're old enough to look up again."""
+    checked_raw = row.get("ratings_checked_at")
+    if not checked_raw:
+        return True
+    try:
+        checked = datetime.fromisoformat(str(checked_raw))
+    except ValueError:
+        return True
+    if checked.tzinfo is None:
+        checked = checked.replace(tzinfo=timezone.utc)
+    age = now - checked
+    if row.get("imdb_rating") is None and row.get("rt_score") is None:
+        return age >= _RATINGS_RETRY_NOT_FOUND
+    year = row.get("release_year")
+    if not year:
+        return age >= _RATINGS_REFRESH_UNKNOWN_YEAR
+    if int(year) >= now.year - 1:
+        return age >= _RATINGS_REFRESH_RECENT
+    return age >= _RATINGS_REFRESH_OLDER
 
 
 class HubSyncService:
@@ -42,6 +76,7 @@ class HubSyncService:
         metadata_cache: MediaMetadataCache,
         preview_extractor: PreviewExtractor | None = None,
         tmdb_client: TmdbClient | None = None,
+        omdb_client: OmdbClient | None = None,
     ) -> None:
         self.settings = settings
         self.session_manager = session_manager
@@ -49,13 +84,33 @@ class HubSyncService:
         self.metadata_cache = metadata_cache
         self.preview_extractor = preview_extractor or PreviewExtractor(settings)
         self.tmdb_client = tmdb_client or TmdbClient()
+        self.omdb_client = omdb_client or OmdbClient()
         self._sync_lock = asyncio.Lock()
         self._syncing = False
         self._listener_client_id: int | None = None
         self._recent_photo_by_chat: dict[int, tuple[int, Any, int | None]] = {}
+        self._ratings_lock = asyncio.Lock()
+        self._ratings_task: asyncio.Task[None] | None = None
+        self._ratings_status: str | None = None
+        self._ratings_paused_until: datetime | None = None
 
     def get_effective_tmdb_key(self) -> str | None:
         return self.settings.tmdb_api_key or self.hub_store.get_config("tmdb_api_key")
+
+    def get_effective_omdb_key(self) -> str | None:
+        return self.settings.omdb_api_key or self.hub_store.get_config("omdb_api_key")
+
+    def _current_ratings_status(self) -> str | None:
+        if not self.get_effective_omdb_key():
+            return None
+        if not self.get_effective_tmdb_key():
+            return "needs_tmdb"
+        return self._ratings_status
+
+    def reset_ratings_status(self) -> None:
+        """Forget OMDb errors after the key changes, so lookups start again straight away."""
+        self._ratings_status = None
+        self._ratings_paused_until = None
 
     @staticmethod
     def _classify_entity(entity: object, chat_id: int) -> tuple[str, ChatType, str | None]:
@@ -174,6 +229,24 @@ class HubSyncService:
         can_preview = bool(has_thumb or poster_msg_id or self.preview_extractor.ffmpeg_available)
         preview_url = f"/api/hub/media/{chat_id}/{msg_id}/preview" if can_preview else None
 
+        # Links to the title's page on each ratings site (all https, built from validated IDs).
+        tmdb_id = row.get("tmdb_id")
+        tmdb_media_type = row.get("tmdb_media_type")
+        tmdb_url = (
+            f"https://www.themoviedb.org/{'tv' if tmdb_media_type == 'tv' else 'movie'}/{int(tmdb_id)}"
+            if tmdb_id
+            else None
+        )
+        imdb_id = row.get("imdb_id")
+        if not (imdb_id and IMDB_ID_RE.match(str(imdb_id))):
+            imdb_id = None
+        imdb_url = f"https://www.imdb.com/title/{imdb_id}/" if imdb_id else None
+        rt_score = row.get("rt_score")
+        rt_url = row.get("rt_url")
+        if rt_score is not None and not rt_url:
+            # OMDb gave a score but no page link: search Rotten Tomatoes for the title instead.
+            rt_url = "https://www.rottentomatoes.com/search?" + urlencode({"search": row["clean_title"]})
+
         return HubMediaItem(
             chat_id=chat_id,
             message_id=msg_id,
@@ -194,12 +267,19 @@ class HubSyncService:
             has_thumbnail=has_thumb,
             thumbnail_url=f"/api/chats/{chat_id}/messages/{msg_id}/thumbnail" if has_thumb else None,
             poster_message_id=poster_msg_id,
-            tmdb_id=row.get("tmdb_id"),
+            tmdb_id=tmdb_id,
+            tmdb_media_type=tmdb_media_type,
             tmdb_poster_url=row.get("tmdb_poster_url"),
             tmdb_backdrop_url=row.get("tmdb_backdrop_url"),
             tmdb_overview=row.get("tmdb_overview"),
             tmdb_rating=row.get("tmdb_rating"),
+            tmdb_url=tmdb_url,
             tmdb_genres=list(row.get("tmdb_genres") or []),
+            imdb_id=imdb_id,
+            imdb_rating=row.get("imdb_rating") if imdb_id else None,
+            imdb_url=imdb_url,
+            rt_score=rt_score,
+            rt_url=rt_url,
             preview_url=preview_url,
             browser_playable=bool(row.get("browser_playable")),
             streaming_note=row.get("streaming_note"),
@@ -262,7 +342,7 @@ class HubSyncService:
                     cid_int,
                     last_synced_msg_id=int(event.message.id),
                 )
-                await self.enrich_pending_tmdb()
+                await self.enrich_pending_metadata()
                 logger.info(
                     "Live-indexed new video msg_id=%s in hub source chat_id=%s",
                     event.message.id,
@@ -292,6 +372,8 @@ class HubSyncService:
             syncing=self._syncing,
             last_synced_at=last_synced,
             tmdb_configured=bool(self.get_effective_tmdb_key()),
+            omdb_configured=bool(self.get_effective_omdb_key()),
+            ratings_status=self._current_ratings_status(),
             ffmpeg_available=self.preview_extractor.ffmpeg_available,
         )
 
@@ -302,7 +384,7 @@ class HubSyncService:
             return None
         self.hub_store.upsert_media_items([record])
         self.hub_store.update_source_sync_cursor(int(chat_id), last_synced_msg_id=int(message.id))
-        await self.enrich_pending_tmdb()
+        await self.enrich_pending_metadata()
         row = self.hub_store.get_media_item(int(chat_id), int(message.id))
         return self._row_to_hub_item(row) if row else None
 
@@ -471,6 +553,114 @@ class HubSyncService:
         await asyncio.gather(*(_enrich_one(r) for r in pending))
         return enriched
 
+    async def enrich_pending_ratings(self, limit: int = _RATINGS_BATCH_TITLES) -> int:
+        """Look up IMDb and Rotten Tomatoes ratings (via OMDb) for up to `limit` titles that need them.
+
+        Titles are identified exactly: TMDB's match gives the IMDb ID, and OMDb is asked for that ID,
+        never for a title search. Several files of the same title share one lookup. Returns how many
+        titles were looked up.
+        """
+        omdb_key = self.get_effective_omdb_key()
+        if not omdb_key:
+            return 0
+        tmdb_key = self.get_effective_tmdb_key()
+        if not tmdb_key:
+            self._ratings_status = "needs_tmdb"
+            return 0
+        if self._ratings_status == "needs_tmdb":
+            self._ratings_status = None
+
+        async with self._ratings_lock:
+            now = datetime.now(timezone.utc)
+            if self._ratings_paused_until and now < self._ratings_paused_until:
+                return 0
+
+            groups: dict[tuple[str, int], list[dict[str, Any]]] = {}
+            for row in self.hub_store.list_media():
+                if row.get("tmdb_id") and _ratings_due(row, now):
+                    key = ("tv" if row.get("tmdb_media_type") == "tv" else "movie", int(row["tmdb_id"]))
+                    groups.setdefault(key, []).append(row)
+            if not groups:
+                return 0
+
+            # Titles never looked up go first, then the longest-unchecked.
+            ordered = sorted(
+                groups.items(),
+                key=lambda kv: min(str(r.get("ratings_checked_at") or "") for r in kv[1]),
+            )[:limit]
+
+            sem = asyncio.Semaphore(4)
+            looked_up = 0
+            stop = False
+
+            async def _rate_one(media_type: str, tmdb_id: int, rows: list[dict[str, Any]]) -> None:
+                nonlocal looked_up, stop
+                async with sem:
+                    if stop:
+                        return
+                    imdb_id = next((str(r["imdb_id"]) for r in rows if r.get("imdb_id")), None)
+                    try:
+                        if imdb_id is None:
+                            imdb_id = await self.tmdb_client.imdb_id(tmdb_key, tmdb_id, media_type)
+                        ratings = await self.omdb_client.lookup(omdb_key, imdb_id) if imdb_id else None
+                    except OmdbKeyError as exc:
+                        stop = True
+                        self._ratings_status = exc.reason
+                        pause = _RATINGS_PAUSE_AFTER_LIMIT if exc.limit_reached else _RATINGS_PAUSE_AFTER_BAD_KEY
+                        self._ratings_paused_until = datetime.now(timezone.utc) + pause
+                        logger.warning("OMDb refused the key (%s); ratings lookups paused.", exc.reason)
+                        return
+                    except (OmdbError, TmdbUnavailableError) as exc:
+                        logger.info("Ratings lookup for TMDB %s %s will be retried: %s", media_type, tmdb_id, exc)
+                        return
+
+                if imdb_id:
+                    self._ratings_status = "ok"
+                keys = [(int(r["chat_id"]), int(r["message_id"])) for r in rows]
+                self.hub_store.update_ratings(
+                    keys,
+                    imdb_id=imdb_id,
+                    imdb_rating=ratings.imdb_rating if ratings else None,
+                    rt_score=ratings.rt_score if ratings else None,
+                    rt_url=ratings.rt_url if ratings else None,
+                )
+                looked_up += 1
+
+            await asyncio.gather(*(_rate_one(mt, tid, rows) for (mt, tid), rows in ordered))
+            return looked_up
+
+    async def _ratings_refresh_loop(self) -> None:
+        try:
+            while await self.enrich_pending_ratings() > 0:
+                await asyncio.sleep(1)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Ratings refresh stopped unexpectedly")
+
+    def schedule_ratings_refresh(self) -> None:
+        """Keep ratings up to date in the background, without slowing down the page."""
+        if not (self.get_effective_omdb_key() and self.get_effective_tmdb_key()):
+            return
+        if self._ratings_task is not None and not self._ratings_task.done():
+            return
+        self._ratings_task = asyncio.create_task(self._ratings_refresh_loop())
+
+    async def stop_ratings_refresh(self) -> None:
+        task, self._ratings_task = self._ratings_task, None
+        if task is not None and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+    async def enrich_pending_metadata(self) -> None:
+        """TMDB details first (they identify each title), then ratings for the titles just matched."""
+        await self.enrich_pending_tmdb()
+        await self.enrich_pending_ratings()
+        self.schedule_ratings_refresh()
+
     async def sync_all(self, *, load_older: bool = False) -> HubSyncResponse:
         """Incrementally sync all configured TeleFlix channels/chats."""
         async with self._sync_lock:
@@ -483,7 +673,7 @@ class HubSyncService:
                 for src in sources:
                     total_new += await self._sync_single_source(client, src, load_older=load_older)
 
-                await self.enrich_pending_tmdb()
+                await self.enrich_pending_metadata()
 
                 updated_sources = [HubSource(**s) for s in self.hub_store.list_sources()]
                 total_items = sum(s.item_count for s in updated_sources)
@@ -508,6 +698,7 @@ class HubSyncService:
         await self.ensure_live_listener()
         if self.get_effective_tmdb_key():
             await self.enrich_pending_tmdb()
+        self.schedule_ratings_refresh()
         setup_completed = self.hub_store.is_setup_completed()
         sources = [HubSource(**s) for s in self.hub_store.list_sources()]
 

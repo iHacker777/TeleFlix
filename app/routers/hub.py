@@ -21,6 +21,7 @@ from app.models import (
     WatchProgressRequest,
 )
 from app.services.media_library import MediaNotFoundError
+from app.services.omdb import OmdbError, OmdbKeyError
 
 router = APIRouter(prefix="/api/hub", tags=["hub"])
 
@@ -77,14 +78,35 @@ async def get_hub_library(
 
 @router.put("/settings", response_model=HubStateResponse)
 async def update_hub_settings(payload: HubSettingsRequest, request: Request) -> HubStateResponse:
-    """Save optional TMDB API key and enrich existing TeleFlix catalog."""
+    """Save the optional TMDB and OMDb keys (only the ones sent) and enrich the TeleFlix catalog."""
     hub_store = request.app.state.hub_store
     hub_sync = request.app.state.hub_sync
-    clean_key = payload.tmdb_api_key.strip() if payload.tmdb_api_key else None
-    hub_store.set_config("tmdb_api_key", clean_key)
-    if clean_key:
-        hub_store.reset_tmdb_checks()
-        await hub_sync.enrich_pending_tmdb()
+    sent = payload.model_fields_set
+
+    if "omdb_api_key" in sent:
+        omdb_key = payload.omdb_api_key.strip() if payload.omdb_api_key else None
+        if omdb_key:
+            try:
+                await hub_sync.omdb_client.check_key(omdb_key)
+            except OmdbKeyError as exc:
+                if not exc.limit_reached:
+                    raise MediaNotFoundError(
+                        "OMDb didn't accept that key. Copy it again from OMDb's email, and make sure you "
+                        "clicked the activation link in that email.",
+                        status_code=400,
+                    ) from None
+            except OmdbError:
+                pass  # OMDb can't be reached right now: keep the key and try again later.
+        hub_store.set_config("omdb_api_key", omdb_key)
+        hub_sync.reset_ratings_status()
+
+    if "tmdb_api_key" in sent:
+        clean_key = payload.tmdb_api_key.strip() if payload.tmdb_api_key else None
+        hub_store.set_config("tmdb_api_key", clean_key)
+        if clean_key:
+            hub_store.reset_tmdb_checks()
+
+    await hub_sync.enrich_pending_metadata()
     return await hub_sync.get_state()
 
 

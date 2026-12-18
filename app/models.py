@@ -129,11 +129,17 @@ class HubStateResponse(BaseModel):
     syncing: bool = False
     last_synced_at: str | None = None
     tmdb_configured: bool = False
+    omdb_configured: bool = False
+    # None until TeleFlix has talked to OMDb; then "ok", "invalid_key", "limit_reached" or "needs_tmdb"
+    ratings_status: str | None = None
     ffmpeg_available: bool = False
 
 
 class HubSettingsRequest(BaseModel):
+    """Only the keys sent are changed; send a key as null or "" to remove it."""
+
     tmdb_api_key: str | None = None
+    omdb_api_key: str | None = None
 
 
 class HubMediaItem(BaseModel):
@@ -157,11 +163,18 @@ class HubMediaItem(BaseModel):
     thumbnail_url: str | None = None
     poster_message_id: int | None = None
     tmdb_id: int | None = None
+    tmdb_media_type: str | None = None
     tmdb_poster_url: str | None = None
     tmdb_backdrop_url: str | None = None
     tmdb_overview: str | None = None
     tmdb_rating: float | None = None
+    tmdb_url: str | None = None
     tmdb_genres: list[str] = Field(default_factory=list)
+    imdb_id: str | None = None
+    imdb_rating: float | None = None
+    imdb_url: str | None = None
+    rt_score: int | None = None
+    rt_url: str | None = None
     preview_url: str | None = None
     browser_playable: bool = True
     streaming_note: str | None = None
