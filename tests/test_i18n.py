@@ -29,7 +29,7 @@ ALLOWED_TAGS = {"strong", "a", "br"}
 # Every key starts with one of these; the scripts never build a key from pieces, so a search for these
 # finds every key the page uses.
 KEY_PREFIXES = (
-    "common|nav|language|auth|setup|picker|hub|hero|detail|player|rows|ratings|settings|channels|"
+    "common|nav|language|appearance|auth|setup|picker|hub|hero|detail|player|rows|ratings|settings|channels|"
     "movieInfo|findSettings|find|phoneSettings|account|mobile|errors|wait"
 )
 KEY_LITERAL = re.compile(r"[\"'`]((?:" + KEY_PREFIXES + r")\.[A-Za-z0-9_.]+)[\"'`]")

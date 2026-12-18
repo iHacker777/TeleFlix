@@ -45,6 +45,14 @@
   "language.allDevices": "TeleFlix uses this language on every device you watch on, including your phone. Movie names and descriptions stay as they are.",
   "language.changed": "Language changed to English.",
 
+  "appearance.darkMode": "Dark Mode",
+  "appearance.paneIntro": "Choose how TeleFlix looks on this device.",
+  "appearance.automatic": "Automatic",
+  "appearance.automaticSub": "Matches this device's light or dark setting",
+  "appearance.light": "Light",
+  "appearance.dark": "Dark",
+  "appearance.hint": "Saved on this device only. The switch at the top of the page changes it too.",
+
   "auth.progress": "Setup progress",
   "auth.step.language": "Language",
   "auth.step.keys": "Telegram keys",
@@ -224,6 +232,7 @@
   "settings.title": "Settings",
   "settings.backToLibrary": "Library",
   "settings.nav.language": "Language",
+  "settings.nav.appearance": "Appearance",
   "settings.nav.channels": "Channels",
   "settings.nav.movieInfo": "Movie Info & Ratings",
   "settings.nav.findMovie": "Find Movie",

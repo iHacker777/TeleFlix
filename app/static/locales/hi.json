@@ -45,6 +45,14 @@
   "language.allDevices": "यह भाषा उन सभी डिवाइस पर लागू होती है जिन पर आप TeleFlix देखते हैं, आपके फ़ोन पर भी। मूवी के नाम और विवरण नहीं बदलते।",
   "language.changed": "भाषा बदलकर हिन्दी कर दी गई है।",
 
+  "appearance.darkMode": "डार्क मोड",
+  "appearance.paneIntro": "चुनें कि इस डिवाइस पर TeleFlix कैसा दिखे।",
+  "appearance.automatic": "अपने-आप",
+  "appearance.automaticSub": "इस डिवाइस की लाइट या डार्क सेटिंग के हिसाब से बदलता है",
+  "appearance.light": "लाइट",
+  "appearance.dark": "डार्क",
+  "appearance.hint": "यह सिर्फ़ इसी डिवाइस पर सेव होता है। पेज में सबसे ऊपर दिए स्विच से भी इसे बदल सकते हैं।",
+
   "auth.progress": "सेटअप की प्रगति",
   "auth.step.language": "भाषा",
   "auth.step.keys": "Telegram कुंजियाँ",
@@ -224,6 +232,7 @@
   "settings.title": "सेटिंग्स",
   "settings.backToLibrary": "लाइब्रेरी",
   "settings.nav.language": "भाषा",
+  "settings.nav.appearance": "रूप-रंग",
   "settings.nav.channels": "चैनल",
   "settings.nav.movieInfo": "मूवी की जानकारी और रेटिंग",
   "settings.nav.findMovie": "मूवी ढूँढें",

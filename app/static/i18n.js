@@ -16,7 +16,7 @@ const I18n = (() => {
   ];
   const FALLBACK = "en";
   const STORAGE_KEY = "teleflix.language";
-  const VERSION = "14";
+  const VERSION = "15";
   const catalogs = {};
   let locale = FALLBACK;
   let pluralRules = new Intl.PluralRules(FALLBACK);
