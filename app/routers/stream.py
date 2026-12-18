@@ -10,6 +10,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
+from app.errors import AppError
 from app.services.streamer import RangeNotSatisfiableError, parse_range_header
 
 router = APIRouter(tags=["stream"])
@@ -146,16 +147,18 @@ async def open_in_local_vlc(
 
     client_host = request.client.host if request.client else ""
     if client_host not in _LOCAL_HOSTS:
-        raise HTTPException(
+        raise AppError(
+            "Direct VLC launch is only available when browsing from the host machine. Copy the HTTP Stream URL or download the .m3u playlist instead.",
             status_code=400,
-            detail="Direct VLC launch is only available when browsing from the host machine. Copy the HTTP Stream URL or download the .m3u playlist instead.",
+            code="vlc_host_only",
         )
 
     launcher = _find_vlc_executable_or_app()
     if launcher is None:
-        raise HTTPException(
+        raise AppError(
+            "VLC was not found in /Applications/VLC.app or PATH. Copy the HTTP Stream URL into VLC -> Open Network Stream.",
             status_code=404,
-            detail="VLC was not found in /Applications/VLC.app or PATH. Copy the HTTP Stream URL into VLC -> Open Network Stream.",
+            code="vlc_not_found",
         )
 
     media_library = request.app.state.media_library
@@ -179,6 +182,6 @@ async def open_in_local_vlc(
     if cmd == "open":
         rc = await proc.wait()
         if rc != 0:
-            raise HTTPException(status_code=500, detail=f"Failed to launch VLC (exit code {rc}).")
+            raise AppError(f"Failed to launch VLC (exit code {rc}).", status_code=500, code="vlc_launch_failed", params={"code": rc})
 
     return {"status": "launched", "stream_url": stream_url}

@@ -11,6 +11,7 @@ Built with Python 3.12+, Telethon, FastAPI, Uvicorn, FFmpeg and Pydantic.
 - [Installation on macOS](#installation-on-macos)
 - [Installation on Windows](#installation-on-windows)
 - [First-Time Setup](#first-time-setup)
+- [Settings](#settings)
 - [Watching on Your Phone](#watching-on-your-phone)
 - [Updating](#updating)
 - [Troubleshooting](#troubleshooting)
@@ -27,7 +28,9 @@ Built with Python 3.12+, Telethon, FastAPI, Uvicorn, FFmpeg and Pydantic.
 - **IMDb and Rotten Tomatoes ratings.** With an optional OMDb API key, each card shows its IMDb rating and Rotten Tomatoes score with the sites' logos (scores under 50% in red), and clicking one opens the title's page on that site. When only one of the two is known, the TMDB rating fills the second line; a movie's details show all three. Ratings are saved locally and refreshed every few days for new releases and monthly for older titles.
 - **Phone access.** The **Mobile** window shows a QR code that opens TeleFlix on any iPhone or Android phone on the same Wi-Fi network, with nothing to install on the phone. On Windows, it detects firewall and network settings that block phones and can fix them. Its **Anywhere** tab sets up Tailscale (free) for access away from home. TeleFlix can also be added to the phone's Home Screen.
 - **External players.** Open videos in VLC (macOS, Windows, iOS, Android) or MX Player (Android), copy the stream link, or download an `.m3u` playlist file.
-- **One-time sign-in.** Sign in to Telegram once with your API ID, API hash, phone number, login code and, if enabled, your Two-Step Verification password. The session is stored locally in `data/sessions/`. Sources can be added or removed at any time under **Channels** in the top bar, and the local SQLite library (`data/hub.db`) updates automatically.
+- **One-time sign-in.** Sign in to Telegram once with your API ID, API hash, phone number, login code and, if enabled, your Two-Step Verification password. The session is stored locally in `data/sessions/`. Sources can be added or removed at any time under **Settings > Channels**, and the local SQLite library (`data/hub.db`) updates automatically.
+- **English, Malayalam and Hindi.** TeleFlix asks for a language the first time it opens, and the language can be changed at any time under **Settings > Language**. The choice applies on every device that opens TeleFlix, including phones. Dates, numbers, file sizes and durations follow the language. Movie titles and descriptions from TMDB are shown as TMDB provides them.
+- **Settings page.** Language, channels, movie information and ratings keys, Find Movie, phone access and the Telegram account are all in one place, at `#/settings` in the address bar. On a phone, Settings opens as a list with one page per section.
 
 ---
 
@@ -197,26 +200,44 @@ copy .env.example .env
 
 TeleFlix shows these steps on screen the first time it opens and checks each entry as you go.
 
-1. **Connect TeleFlix to Telegram** (about two minutes, once only):
+1. **Choose your language:** English, Malayalam (മലയാളം) or Hindi (हिन्दी). TeleFlix suggests the language your browser uses, and switches the page as soon as you tap one. Click **Continue** to keep it. Until setup is finished, the globe button at the top right of the setup screens changes it again; afterwards, use **Settings > Language**.
+2. **Connect TeleFlix to Telegram** (about two minutes, once only):
    1. Click **Open my.telegram.org**, enter your phone number including the country code, and click **Next**.
    2. Telegram sends a code to your Telegram app (not by SMS). Enter it on the website and click **Sign In**.
    3. Click **API development tools**. If a form appears, enter `TeleFlix` as the App title and `teleflix` as the Short name, choose **Desktop**, and click **Create application**.
    4. Copy **App api_id** and **App api_hash** into TeleFlix and click **Continue**. Alternatively, copy the whole page (Ctrl+A, then Ctrl+C; on a Mac, Command-A, then Command-C) and paste it into either field, and TeleFlix finds both values.
-2. **Enter your phone number** including the country code (for example, `+1 555 123 4567`), and click **Send me a code**.
-3. **Enter the code** that Telegram sends to your Telegram app, followed by your Two-Step Verification password if your account has one. The session is saved locally in `data/sessions/`, so this is needed only once.
-4. **Choose your sources:** select the channels, groups, chats or Saved Messages that contain your videos, and click **Build My TeleFlix**.
-5. **Add posters (optional):** click **Channels** in the top bar, paste your TMDB API key (a v3 key or a v4 Read Access Token), and click **Apply Key**. Alternatively, set `TMDB_API_KEY=` in `.env`.
-6. **Add IMDb and Rotten Tomatoes ratings (optional, needs step 5):**
+3. **Enter your phone number** including the country code (for example, `+1 555 123 4567`), and click **Send me a code**.
+4. **Enter the code** that Telegram sends to your Telegram app, followed by your Two-Step Verification password if your account has one. The session is saved locally in `data/sessions/`, so this is needed only once.
+5. **Choose your sources:** select the channels, groups, chats or Saved Messages that contain your videos, and click **Build My TeleFlix**.
+6. **Add posters (optional):** click **Settings** (the gear at the top right), then **Movie Info & Ratings**. Paste your TMDB API key (a v3 key or a v4 Read Access Token) and click **Apply Key**. Alternatively, set `TMDB_API_KEY=` in `.env`.
+7. **Add IMDb and Rotten Tomatoes ratings (optional, needs step 6):**
    1. Get a free key at [omdbapi.com/apikey.aspx](https://www.omdbapi.com/apikey.aspx): choose **FREE**, fill in the form, then click the activation link in the email OMDb sends you.
-   2. In **Channels**, paste the key into **IMDb and Rotten Tomatoes ratings** and click **Apply Key**. TeleFlix checks the key with OMDb before saving it. Alternatively, set `OMDB_API_KEY=` in `.env`.
+   2. In **Settings > Movie Info & Ratings**, paste the key into **IMDb and Rotten Tomatoes ratings** and click **Apply Key**. TeleFlix checks the key with OMDb before saving it. Alternatively, set `OMDB_API_KEY=` in `.env`.
 
 If my.telegram.org shows "ERROR" or does not send a code, turn off any VPN or proxy, try another browser with ad blockers disabled, and do not use the word "Telegram" in the App title. If it still fails, try again a few hours later; Telegram sometimes limits new app registrations for a while.
 
 ---
 
+## Settings
+
+Click **Settings** (the gear at the top right) or choose **Settings** from the account menu. Each section has its own address, so the browser's Back button returns to the previous section.
+
+| Section | What it does |
+| --- | --- |
+| **Language** | Switches TeleFlix between English, Malayalam and Hindi straight away, on every device. |
+| **Channels** | Adds or removes the channels, groups and chats TeleFlix shows. **Save & Update Library** applies the change; **Scan Older Messages** looks further back in the selected channels. |
+| **Movie Info & Ratings** | The optional TMDB and OMDb keys (see [First-Time Setup](#first-time-setup)), and whether posters, video frames and ratings are on. |
+| **Find Movie** | The Telegram bot or group that **Find Movie** searches, and the channel it saves movies to. |
+| **Watch on Phone** | Opens the **Mobile** window (see [Watching on Your Phone](#watching-on-your-phone)). Not shown on phones and tablets. |
+| **Account** | Shows the Telegram account TeleFlix uses, and **Sign Out**. Signing out clears the library, the channels and any keys added in TeleFlix from this computer (keys set in `.env` stay), and keeps the language. |
+
+Some text stays in English in every language: names such as Telegram, TMDB, IMDb and Tailscale; the names of buttons on other websites and apps (for example **API development tools** on my.telegram.org, and **Yes** in Windows prompts), so they match what you see there; and TMDB's required attribution notice.
+
+---
+
 ## Watching on Your Phone
 
-Keep TeleFlix running on the computer (the TeleFlix app on a Mac, or the **TeleFlix server** window on Windows) and keep the computer awake. Then click **Mobile** at the top right of TeleFlix. The window has two tabs: **At home** and **Anywhere**.
+Keep TeleFlix running on the computer (the TeleFlix app on a Mac, or the **TeleFlix server** window on Windows) and keep the computer awake. Then click **Mobile** at the top right of TeleFlix, or open **Settings > Watch on Phone** and click **Set Up My Phone**. The window has two tabs: **At home** and **Anywhere**.
 
 ### At Home
 

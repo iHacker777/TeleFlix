@@ -9,6 +9,9 @@ from typing import Any
 
 from app.models import ChatType
 
+# Settings that outlive signing out of Telegram: the page's language (see app/routers/preferences.py).
+KEPT_ON_SIGN_OUT = ("ui_language",)
+
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -516,11 +519,9 @@ class HubStore:
             return cur.rowcount > 0
 
     def clear_all(self) -> None:
+        """Forget the library and its settings (on sign-out). The page's language is kept."""
+        placeholders = ", ".join("?" for _ in KEPT_ON_SIGN_OUT)
         with self._connect() as conn:
-            conn.executescript(
-                """
-                DELETE FROM hub_media;
-                DELETE FROM hub_sources;
-                DELETE FROM hub_config;
-                """
-            )
+            conn.execute("DELETE FROM hub_media")
+            conn.execute("DELETE FROM hub_sources")
+            conn.execute(f"DELETE FROM hub_config WHERE key NOT IN ({placeholders})", KEPT_ON_SIGN_OUT)

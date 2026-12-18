@@ -94,6 +94,7 @@ async def update_hub_settings(payload: HubSettingsRequest, request: Request) -> 
                         "OMDb didn't accept that key. Copy it again from OMDb's email, and make sure you "
                         "clicked the activation link in that email.",
                         status_code=400,
+                        code="omdb_key_rejected",
                     ) from None
             except OmdbError:
                 pass  # OMDb can't be reached right now: keep the key and try again later.
@@ -187,7 +188,7 @@ async def save_watch_progress(
         duration_seconds=payload.duration_seconds,
     )
     if not updated:
-        raise MediaNotFoundError("Media item not found in TeleFlix catalog.", status_code=404)
+        raise MediaNotFoundError("Media item not found in TeleFlix catalog.", status_code=404, code="media_not_found")
     return {"ok": True}
 
 
@@ -257,7 +258,7 @@ async def toggle_watchlist(
         in_watchlist=payload.in_watchlist,
     )
     if not updated:
-        raise MediaNotFoundError("Media item not found in TeleFlix catalog.", status_code=404)
+        raise MediaNotFoundError("Media item not found in TeleFlix catalog.", status_code=404, code="media_not_found")
     return {"ok": True, "in_watchlist": payload.in_watchlist}
 
 
@@ -276,7 +277,7 @@ async def save_track_preferences(
         subtitle_idx=payload.subtitle_idx,
     )
     if not updated:
-        raise MediaNotFoundError("Media item not found in TeleFlix catalog.", status_code=404)
+        raise MediaNotFoundError("Media item not found in TeleFlix catalog.", status_code=404, code="media_not_found")
     return {"ok": True}
 
 

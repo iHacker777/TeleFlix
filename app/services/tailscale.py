@@ -39,12 +39,13 @@ _URL_IN_TEXT = re.compile(r"https://[^\s\"'<>]+")
 _PHONE_OSES = {"ios": "iPhone or iPad", "android": "Android phone"}
 # msiexec exit codes, https://learn.microsoft.com/windows/win32/msi/error-codes
 _MSI_SUCCESS = {0, 3010}
+# (phase, English message, code of the message in the page's language files)
 _MSI_MESSAGES = {
-    1602: ("cancelled", "The installation was cancelled."),
-    1618: ("failed", "Another app is being installed right now. Wait a minute, then try again."),
-    1625: ("failed", "This PC's settings don't allow installing apps. Ask whoever manages this PC."),
-    1643: ("failed", "This PC's settings don't allow installing apps. Ask whoever manages this PC."),
-    1644: ("failed", "This PC's settings don't allow installing apps. Ask whoever manages this PC."),
+    1602: ("cancelled", "The installation was cancelled.", "ts_install_cancelled"),
+    1618: ("failed", "Another app is being installed right now. Wait a minute, then try again.", "ts_install_busy"),
+    1625: ("failed", "This PC's settings don't allow installing apps. Ask whoever manages this PC.", "ts_install_policy"),
+    1643: ("failed", "This PC's settings don't allow installing apps. Ask whoever manages this PC.", "ts_install_policy"),
+    1644: ("failed", "This PC's settings don't allow installing apps. Ask whoever manages this PC.", "ts_install_policy"),
 }
 
 Runner = Callable[..., subprocess.CompletedProcess]
@@ -147,18 +148,27 @@ class TailscaleInstaller:
         self._after_install = after_install
         self._is_installed = is_installed
         self._lock = threading.Lock()
-        self._state: dict[str, Any] = {"phase": "idle", "percent": 0, "message": ""}
+        self._state: dict[str, Any] = {"phase": "idle", "percent": 0, "message": "", "message_code": None, "message_params": {}}
         self._thread: threading.Thread | None = None
 
     def state(self) -> dict[str, Any]:
         with self._lock:
             return dict(self._state)
 
-    def _set(self, phase: str, message: str = "", percent: int | None = None) -> None:
+    def _set(
+        self,
+        phase: str,
+        message: str = "",
+        percent: int | None = None,
+        code: str | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> None:
         with self._lock:
             self._state = {
                 "phase": phase,
                 "message": message,
+                "message_code": code if message else None,
+                "message_params": dict(params or {}) if message else {},
                 "percent": self._state.get("percent", 0) if percent is None else percent,
             }
 
@@ -166,7 +176,7 @@ class TailscaleInstaller:
         with self._lock:
             if self._state["phase"] in ("preparing", "downloading", "verifying", "waiting_for_permission", "installing"):
                 return False
-            self._state = {"phase": "preparing", "message": "", "percent": 0}
+            self._state = {"phase": "preparing", "message": "", "message_code": None, "message_params": {}, "percent": 0}
             self._thread = threading.Thread(target=self._run, name="teleflix-tailscale-install", daemon=True)
             self._thread.start()
         return True
@@ -207,7 +217,11 @@ class TailscaleInstaller:
                 ok, detail = self._verify(path)
                 if not ok:
                     logger.warning("Tailscale installer failed the signature check: %s", detail)
-                    self._set("failed", "The download didn't pass Windows' safety check, so it wasn't installed. Please try again.")
+                    self._set(
+                        "failed",
+                        "The download didn't pass Windows' safety check, so it wasn't installed. Please try again.",
+                        code="ts_install_signature",
+                    )
                     return
                 self._set("waiting_for_permission")
                 code = self._elevate(path, on_started=lambda: self._set("installing"))
@@ -219,15 +233,17 @@ class TailscaleInstaller:
                     except Exception:  # noqa: BLE001 - the install itself worked
                         logger.exception("Couldn't start Tailscale after installing it")
                 note = "Restart your computer when you have a moment to finish the installation." if code == 3010 else ""
-                self._set("done", note, percent=100)
+                self._set("done", note, percent=100, code="ts_restart_needed")
                 return
-            phase, message = _MSI_MESSAGES.get(code, ("failed", f"The installation didn't finish (error {code}). Please try again."))
-            self._set(phase, message)
+            phase, message, message_code = _MSI_MESSAGES.get(
+                code, ("failed", f"The installation didn't finish (error {code}). Please try again.", "ts_install_exit")
+            )
+            self._set(phase, message, code=message_code, params={"code": code})
         except win_shell.ElevationCancelled:
-            self._set("cancelled", "Nothing was installed, because Windows' question was answered No.")
+            self._set("cancelled", "Nothing was installed, because Windows' question was answered No.", code="ts_install_declined")
         except httpx.HTTPError as exc:
             logger.warning("Tailscale download failed: %s", exc)
-            self._set("failed", "The download didn't work. Check your internet connection and try again.")
+            self._set("failed", "The download didn't work. Check your internet connection and try again.", code="ts_download_failed")
         except Exception as exc:  # noqa: BLE001 - every failure is shown to the person
             logger.exception("Tailscale install failed")
             self._set("failed", str(exc) or "Something went wrong. Please try again.")
@@ -433,7 +449,7 @@ class TailscaleService:
         """
         cli = self._find_cli()
         if cli is None:
-            return {"state": "NotInstalled", "auth_url": None, "message": "Install Tailscale first."}
+            return {"state": "NotInstalled", "auth_url": None, "message": "Install Tailscale first.", "message_code": "ts_not_installed"}
         self._ensure_app_running()
         current = self.status()
         state = current["state"]
@@ -444,15 +460,22 @@ class TailscaleService:
                 "state": state,
                 "auth_url": ADMIN_MACHINES_URL,
                 "message": "Approve this computer on the Tailscale website, then come back here.",
+                "message_code": "ts_needs_approval",
             }
         if state == "InUseOtherUser":
             return {
                 "state": state,
                 "auth_url": None,
                 "message": "Tailscale is signed in on another Windows account on this PC. Sign in to that account, or sign it out of Tailscale.",
+                "message_code": "ts_other_user",
             }
         if state == "NotRunning":
-            return {"state": state, "auth_url": None, "message": "Tailscale isn't running. Open the Tailscale app, then try again."}
+            return {
+                "state": state,
+                "auth_url": None,
+                "message": "Tailscale isn't running. Open the Tailscale app, then try again.",
+                "message_code": "ts_not_running",
+            }
 
         with self._login_lock:
             if not self._login_running():
@@ -480,4 +503,5 @@ class TailscaleService:
             "state": state,
             "auth_url": None,
             "message": "Tailscale didn't open its sign-in page. Click the Tailscale icon near the clock, then click Log in.",
+            "message_code": "ts_no_login_page",
         }

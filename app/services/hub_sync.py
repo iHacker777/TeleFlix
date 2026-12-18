@@ -392,7 +392,9 @@ class HubSyncService:
         """Update selected TeleFlix channels/chats and immediately sync the library."""
         unique_ids = list(dict.fromkeys(int(cid) for cid in source_ids))
         if require_non_empty and not unique_ids:
-            raise MediaNotFoundError("Select at least one channel or chat for TeleFlix.", status_code=400)
+            raise MediaNotFoundError(
+                "Select at least one channel or chat for TeleFlix.", status_code=400, code="no_sources_selected"
+            )
 
         client = await self.session_manager.get_authorized_client()
         await self.ensure_live_listener()
@@ -428,6 +430,7 @@ class HubSyncService:
             raise MediaNotFoundError(
                 "None of the selected channels or chats are currently accessible.",
                 status_code=404,
+                code="sources_inaccessible",
             )
 
         self.hub_store.replace_sources(resolved_sources)
@@ -481,6 +484,9 @@ class HubSyncService:
             raise TelegramAuthError(
                 f"Telegram rate limit hit while syncing '{chat_name}'. Retry in {exc.seconds}s.",
                 status_code=429,
+                code="flood",
+                reason="sync_flood_wait",
+                params={"chat": chat_name, "seconds": int(exc.seconds)},
             ) from exc
 
         poster_map = self._match_adjacent_posters(scanned_messages)

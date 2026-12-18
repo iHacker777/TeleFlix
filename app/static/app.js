@@ -27,6 +27,10 @@ const state = {
   subtitleTrackObj: null,
   subtitlePollTimer: null,
   addedCueKeys: new Set(),
+  prefs: null, // { language } from /api/preferences
+  savedSourceIds: new Set(),
+  settingsPane: null,
+  lastSettingsPane: null,
 };
 
 const el = (id) => document.getElementById(id);
@@ -191,7 +195,7 @@ function enableSheetDrag(id) {
   handle.addEventListener("pointercancel", end);
 }
 
-function setButtonLoading(btn, loading, loadingText = "Loading…") {
+function setButtonLoading(btn, loading, loadingText = t("common.loading")) {
   if (!btn) return;
   if (loading) {
     if (btn.dataset.origHtml === undefined) {
@@ -219,38 +223,57 @@ async function apiFetch(url, options = {}) {
       ...options,
     });
   } catch (networkErr) {
-    const err = new Error("Can't reach TeleFlix. Make sure TeleFlix is still running on your computer, then try again.");
+    const err = new Error(t("errors.server_unreachable"));
     err.code = "server_unreachable";
+    err.localize = () => t("errors.server_unreachable");
     throw err;
   }
   const contentType = resp.headers.get("content-type") || "";
   const data = contentType.includes("application/json") ? await resp.json() : null;
   if (!resp.ok) {
     const detail = data?.detail;
-    const message = Array.isArray(detail) ? detail.map((d) => d.msg).join("; ") : detail;
-    const err = new Error(message || `Request failed (${resp.status})`);
+    const english = Array.isArray(detail) ? detail.map((d) => d.msg).join("; ") : detail;
+    // The server names its message (reason or code); show it in the page's language when there's a translation.
+    const localize = () =>
+      serverText(data?.reason || data?.code, english, data?.params) || t("errors.requestFailed", { status: resp.status });
+    const err = new Error(localize());
     err.code = data?.code || null;
     err.status = resp.status;
+    err.localize = localize;
     throw err;
   }
   return data;
 }
 
+// An error's text for setAlert/setFieldError: from the server's code when there is one, so it can change language.
+function errorText(err) {
+  return err?.localize || err?.message || "";
+}
+
+// "about 5 minutes", for messages that say how long to wait.
+function describeWait(seconds) {
+  if (seconds < 10) return t("wait.fewSeconds");
+  if (seconds < 60) return t("wait.seconds", { count: seconds });
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return t("wait.minutes", { count: minutes });
+  return t("wait.hours", { count: Math.round(seconds / 3600) });
+}
+
+// A message from the server in the page's language: its translation when there is one, else its English text.
+function serverText(code, english, params = {}) {
+  if (!code) return english || "";
+  const values = { ...(params || {}) };
+  if (Number.isFinite(values.seconds)) values.wait = describeWait(values.seconds);
+  return I18n.maybe(`errors.${code}`, values) || english || "";
+}
+
 function formatBytes(bytes) {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const idx = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
-  return `${(bytes / 1024 ** idx).toFixed(idx === 0 ? 0 : 2)} ${units[idx]}`;
+  return I18n.formatBytes(bytes);
 }
 
 function formatDuration(seconds) {
   if (!Number.isFinite(seconds) || seconds <= 0) return "";
-  const total = Math.round(seconds);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  if (h > 0) return m ? `${h}h ${m}m` : `${h}h`;
-  if (m > 0) return `${m}m`;
-  return `${total}s`;
+  return I18n.formatDuration(Math.round(seconds));
 }
 
 // "1080p" stays as written; "4k" becomes "4K".
@@ -298,8 +321,7 @@ function canResumeItem(item) {
 }
 
 function formatDate(iso) {
-  if (!iso) return "Unknown";
-  return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  return (iso && I18n.formatDate(iso)) || t("common.unknown");
 }
 
 function fullStreamUrl(path) {
@@ -348,7 +370,7 @@ async function copyToClipboard(text) {
   ta.setSelectionRange(0, text.length);
   const ok = document.execCommand("copy");
   ta.remove();
-  if (!ok) throw new Error("Copy failed");
+  if (!ok) throw new Error(t("common.copyFailed"));
 }
 
 async function openInVlc(item, btn = null) {
@@ -366,12 +388,12 @@ async function openInVlc(item, btn = null) {
 
   if (isLocalHost()) {
     const tokenParam = new URL(externalUrl).search;
-    setButtonLoading(btn, true, "Opening VLC…");
+    setButtonLoading(btn, true, t("detail.openingVlc"));
     try {
       await apiFetch(`/api/stream/${item.chat_id}/${item.message_id}/open-vlc${tokenParam}`, {
         method: "POST",
       });
-      showToast(`Opening "${item.clean_title}" in VLC...`);
+      showToast(t("detail.openingInVlc", { title: item.clean_title }));
       return;
     } catch (err) {
       showToast(err.message);
@@ -387,17 +409,32 @@ async function openInVlc(item, btn = null) {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  showToast("Downloaded .m3u playlist for VLC.");
+  showToast(t("detail.playlistDownloaded"));
+}
+
+// Alerts and field errors take their text, or a function that returns it: those are drawn again
+// in the new language when the language changes (see liveMessages).
+const liveMessages = new Set();
+
+function showMessage(box, message) {
+  if (typeof message === "function") {
+    box._message = message;
+    liveMessages.add(box);
+    return message();
+  }
+  liveMessages.delete(box);
+  return message;
 }
 
 function setAlert(boxId, message = "") {
   const box = el(boxId);
-  if (!message) {
+  const text = showMessage(box, message);
+  if (!text) {
     box.classList.add("hidden");
     box.textContent = "";
     return;
   }
-  box.textContent = message;
+  box.textContent = text;
   box.classList.remove("hidden");
 }
 
@@ -408,33 +445,68 @@ function showView(viewName) {
   el("authSection").classList.toggle("hidden", viewName !== "auth");
   el("setupSection").classList.toggle("hidden", viewName !== "setup");
   el("hubSection").classList.toggle("hidden", viewName !== "hub");
+  el("settingsSection").classList.toggle("hidden", viewName !== "settings");
   if (animate) {
     animateIn(el(`${viewName}Section`), [
       { opacity: 0, transform: "translateY(14px) scale(0.99)" },
       { opacity: 1, transform: "none" },
     ], { duration: 420 });
   }
+  if (viewName !== "settings") state.settingsPane = null;
 
   const isHub = viewName === "hub";
+  const isSettings = viewName === "settings";
   el("hubNavLinks").classList.toggle("hidden", !isHub);
   el("hubSearchWrap").classList.toggle("hidden", !isHub);
   el("botSearchOpenBtn").classList.toggle("hidden", !isHub);
   el("syncBtn").classList.toggle("hidden", !isHub);
-  el("settingsBtn").classList.toggle("hidden", !isHub);
+  el("settingsBtn").classList.toggle("hidden", !isHub && !isSettings);
+  el("settingsBtn").classList.toggle("is-active", isSettings);
+  if (isSettings) el("settingsBtn").setAttribute("aria-current", "page");
+  else el("settingsBtn").removeAttribute("aria-current");
+  updateLanguageSwitch();
+  scheduleNavFit();
 }
+
+/* Top bar: words are longer in some languages, so rather than fixed widths per language the bar
+   checks whether everything fits and, one step at a time, shows icons instead of button words,
+   uses two rows, and only then narrows the channel picker. The right side is aligned to the end,
+   so when it runs out of room its first item slides past its left edge. */
+const NAV_FIT_STEPS = ["nav-fit-icons", "nav-fit-wrap", "nav-fit-narrow"];
+let navFitFrame = 0;
+
+function navOverflows() {
+  const right = el("navbar").querySelector(".nav-right");
+  const first = Array.from(right.children).find((node) => node.getClientRects().length);
+  return Boolean(first) && first.getBoundingClientRect().left < right.getBoundingClientRect().left - 1;
+}
+
+function fitNavbar() {
+  const navbar = el("navbar");
+  navbar.classList.remove(...NAV_FIT_STEPS);
+  for (const step of NAV_FIT_STEPS) {
+    if (!navOverflows()) return;
+    navbar.classList.add(step);
+  }
+}
+
+function scheduleNavFit() {
+  cancelAnimationFrame(navFitFrame);
+  navFitFrame = requestAnimationFrame(fitNavbar);
+}
+
+window.addEventListener("resize", scheduleNavFit);
+document.fonts?.ready.then(scheduleNavFit);
 
 function renderAuthBar(auth) {
   const userBadge = el("userBadge");
   const logoutBtn = el("logoutBtn");
   if (auth.state === "authorized") {
-    const name = auth.user?.username
-      ? `@${auth.user.username}`
-      : [auth.user?.first_name, auth.user?.last_name].filter(Boolean).join(" ") || "Connected";
+    const name = accountName(auth);
     userBadge.textContent = name;
     userBadge.classList.remove("hidden");
     logoutBtn.classList.remove("hidden");
-    const initialSource = (auth.user?.first_name || auth.user?.username || name).replace(/^@/, "");
-    el("accountInitial").textContent = (Array.from(initialSource)[0] || "T").toUpperCase();
+    el("accountInitial").textContent = accountInitial(auth);
     el("accountBtn").classList.remove("hidden");
   } else {
     userBadge.classList.add("hidden");
@@ -444,11 +516,24 @@ function renderAuthBar(auth) {
   }
 }
 
+function accountName(auth) {
+  return auth?.user?.username
+    ? `@${auth.user.username}`
+    : [auth?.user?.first_name, auth?.user?.last_name].filter(Boolean).join(" ") || t("account.connected");
+}
+
+function accountInitial(auth) {
+  const source = (auth?.user?.first_name || auth?.user?.username || "T").replace(/^@/, "");
+  return (Array.from(source)[0] || "T").toLocaleUpperCase(I18n.locale);
+}
+
 function setAccountMenu(open) {
   el("accountMenu").classList.toggle("hidden", !open);
   el("accountBtn").setAttribute("aria-expanded", String(open));
-  if (open) el("logoutBtn").focus({ preventScroll: true });
+  if (open) el("accountSettingsLink").focus({ preventScroll: true });
 }
+
+el("accountSettingsLink").addEventListener("click", () => setAccountMenu(false));
 
 el("accountBtn").addEventListener("click", (e) => {
   e.stopPropagation();
@@ -469,12 +554,14 @@ document.addEventListener("keydown", (e) => {
 /* ---------- Guided Telegram sign-in ---------- */
 
 const AUTH_FORMS = {
+  language: "languageForm",
   keys: "keysForm",
   phone: "startAuthForm",
   code: "verifyCodeForm",
   password: "verifyPasswordForm",
 };
 const AUTH_FIRST_FIELD = {
+  language: null, // focus goes to the chosen language (see renderLanguageLists)
   keys: "apiIdInput",
   phone: "phoneInput",
   code: "otpInput",
@@ -493,12 +580,15 @@ const AUTH_ERROR_STEP = {
 
 function setFieldError(errorId, inputId, message = "") {
   const box = el(errorId);
-  box.textContent = message;
-  box.classList.toggle("hidden", !message);
-  el(inputId)?.classList.toggle("has-error", Boolean(message));
+  const text = showMessage(box, message);
+  box.textContent = text;
+  box.classList.toggle("hidden", !text);
+  el(inputId)?.classList.toggle("has-error", Boolean(text));
 }
 
-const AUTH_ORDER = ["keys", "phone", "code", "password"];
+const AUTH_ORDER = ["language", "keys", "phone", "code", "password"];
+// Which dot in the progress row each step lights up (the password belongs to the code step).
+const AUTH_STEP_DOT = { language: 0, keys: 1, phone: 2, code: 3, password: 3 };
 
 function setAuthStep(step) {
   const previous = state.authStep;
@@ -514,7 +604,7 @@ function setAuthStep(step) {
     form.classList.add(forward ? "slide-forward" : "slide-back");
     form.addEventListener("animationend", () => form.classList.remove("slide-forward", "slide-back"), { once: true });
   }
-  const activeIdx = step === "password" ? 2 : ["keys", "phone", "code"].indexOf(step);
+  const activeIdx = AUTH_STEP_DOT[step];
   document.querySelectorAll("#authSteps li").forEach((li, idx) => {
     li.classList.toggle("is-active", idx === activeIdx);
     li.classList.toggle("is-done", idx < activeIdx);
@@ -522,23 +612,19 @@ function setAuthStep(step) {
     else li.removeAttribute("aria-current");
   });
   state.authStep = step;
-  setTimeout(() => el(AUTH_FIRST_FIELD[step])?.focus(), 0);
+  updateLanguageSwitch();
+  if (step === "language") {
+    renderLanguageLists();
+    setTimeout(() => el("setupLanguageList").querySelector('[aria-checked="true"]')?.focus(), 0);
+  } else {
+    setTimeout(() => el(AUTH_FIRST_FIELD[step])?.focus(), 0);
+  }
 }
 
 function renderCodeSentText(phone) {
-  const box = el("codeSentText");
-  box.textContent = "";
-  box.append("Open Telegram on your phone or computer. You'll find a message from ");
-  const sender = document.createElement("strong");
-  sender.textContent = "Telegram";
-  box.append(sender, " with a login code");
-  if (phone) {
-    box.append(" for ");
-    const num = document.createElement("strong");
-    num.textContent = phone;
-    box.append(num);
-  }
-  box.append(". It's not a text message (SMS).");
+  el("codeSentText").innerHTML = phone
+    ? I18n.html("auth.code.sentTo_html", { phone })
+    : I18n.html("auth.code.sent_html");
 }
 
 function renderAuthForm(auth, forcedStep = null) {
@@ -547,6 +633,7 @@ function renderAuthForm(auth, forcedStep = null) {
   if (!step) {
     if (auth.state === "awaiting_code") step = "code";
     else if (auth.state === "awaiting_password") step = "password";
+    else if (!state.prefs?.language) step = "language"; // first start: choose the language first
     else if (!auth.has_credentials && !state.pendingKeys) step = "keys";
     else step = "phone";
   }
@@ -569,7 +656,7 @@ function showAuthError(err) {
   if (step && step !== state.authStep) {
     renderAuthForm(state.auth || { state: "disconnected", has_credentials: false }, step);
   }
-  setAlert("authAlert", err.message);
+  setAlert("authAlert", errorText(err));
 }
 
 // Finds the API ID and API Hash in pasted text, e.g. the whole my.telegram.org page.
@@ -594,7 +681,7 @@ function handleKeysPaste(event) {
     el("apiHashInput").value = found.apiHash;
     setFieldError("apiIdError", "apiIdInput");
     setFieldError("apiHashError", "apiHashInput");
-    showToast("Found your API ID and API Hash.");
+    showToast(t("auth.keys.found"));
   } else if (target.id === "apiHashInput" && found.apiHash && text.trim().length !== 32) {
     event.preventDefault();
     target.value = found.apiHash;
@@ -612,9 +699,7 @@ function readKeys() {
     setFieldError(
       "apiIdError",
       "apiIdInput",
-      apiId
-        ? "The API ID is only numbers, like 1234567. Copy the number next to “App api_id”."
-        : "Paste your API ID here.",
+      () => (apiId ? t("auth.keys.apiIdInvalid") : t("auth.keys.apiIdMissing")),
     );
     ok = false;
   } else {
@@ -624,9 +709,7 @@ function readKeys() {
     setFieldError(
       "apiHashError",
       "apiHashInput",
-      apiHash
-        ? `The API Hash is 32 letters and numbers, and this has ${apiHash.length} characters. Copy everything next to “App api_hash”.`
-        : "Paste your API Hash here.",
+      () => (apiHash ? t("auth.keys.apiHashInvalid", { count: apiHash.length }) : t("auth.keys.apiHashMissing")),
     );
     ok = false;
   } else {
@@ -639,17 +722,17 @@ function readPhone() {
   let phone = el("phoneInput").value.trim().replace(/[\s().\- ]/g, "");
   if (phone.startsWith("00")) phone = `+${phone.slice(2)}`;
   let problem = "";
-  if (!phone) problem = "Enter your phone number.";
-  else if (!phone.startsWith("+")) problem = "Add your country code at the start, like +1 (USA), +44 (UK) or +91 (India).";
-  else if (!/^\+\d{7,15}$/.test(phone)) problem = "That doesn't look like a full phone number. Check it and try again.";
-  setFieldError("phoneError", "phoneInput", problem);
+  if (!phone) problem = "auth.phone.missing";
+  else if (!phone.startsWith("+")) problem = "auth.phone.needsCountryCode";
+  else if (!/^\+\d{7,15}$/.test(phone)) problem = "auth.phone.incomplete";
+  setFieldError("phoneError", "phoneInput", problem ? () => t(problem) : "");
   return problem ? null : phone;
 }
 
 function readCode() {
   const code = el("otpInput").value.replace(/\D/g, "");
-  const problem = code.length < 4 ? "Type the code from Telegram. It's usually 5 numbers." : "";
-  setFieldError("otpError", "otpInput", problem);
+  const problem = code.length < 4;
+  setFieldError("otpError", "otpInput", problem ? () => t("auth.code.missing") : "");
   return problem ? null : code;
 }
 
@@ -661,11 +744,18 @@ async function applyAuthResponse(auth) {
 }
 
 async function bootstrap() {
-  const auth = await apiFetch("/api/auth/status");
+  const [auth, prefs] = await Promise.all([
+    apiFetch("/api/auth/status"),
+    apiFetch("/api/preferences").catch(() => null),
+  ]);
+  if (prefs) state.prefs = prefs;
+  // The language chosen for TeleFlix wins over this browser's own.
+  if (state.prefs?.language && state.prefs.language !== I18n.locale) await I18n.setLocale(state.prefs.language);
   state.auth = auth;
   renderAuthBar(auth);
 
   if (auth.state !== "authorized") {
+    clearRoute();
     renderAuthForm(auth);
     return;
   }
@@ -673,10 +763,13 @@ async function bootstrap() {
   const hubState = await apiFetch("/api/hub/state");
   state.hubState = hubState;
   if (!hubState.setup_completed) {
+    clearRoute();
     await openOnboardingSetup();
-  } else {
-    await loadHubLibrary();
+    return;
   }
+  const route = parseRoute();
+  await loadHubLibrary({ show: route.view !== "settings" });
+  if (route.view === "settings") openSettings(route.pane);
 }
 
 /* ---------- Source Picker (shared by Onboarding Setup & Settings Modal) ---------- */
@@ -696,14 +789,14 @@ async function fetchAllChats() {
 }
 
 const CHAT_KINDS = {
-  channel: "Channel",
-  group: "Group",
-  supergroup: "Group",
-  private: "Private chat",
-  saved: "Only you can see it",
+  channel: "picker.kindChannel",
+  group: "picker.kindGroup",
+  supergroup: "picker.kindGroup",
+  private: "picker.kindPrivate",
+  saved: "picker.kindSaved",
 };
 
-function renderSourcePicker({ gridId, countId, searchText, filterType, selectedSet, submitBtnId }) {
+function renderSourcePicker({ gridId, countId, searchText, filterType, selectedSet, submitBtnId, onChange = null }) {
   const grid = el(gridId);
   grid.innerHTML = "";
   const allowedTypes = filterType ? new Set(filterType.split(",")) : null;
@@ -719,14 +812,15 @@ function renderSourcePicker({ gridId, countId, searchText, filterType, selectedS
   });
 
   const updateCount = () => {
-    el(countId).textContent = selectedSet.size === 1 ? "1 selected" : `${selectedSet.size} selected`;
+    el(countId).textContent = t("picker.selected", { count: selectedSet.size });
     if (submitBtnId) el(submitBtnId).disabled = selectedSet.size === 0;
+    onChange?.();
   };
 
   if (filtered.length === 0) {
     const empty = document.createElement("p");
     empty.className = "muted small";
-    empty.textContent = "No matching channels or chats found.";
+    empty.textContent = t("picker.noMatches");
     grid.appendChild(empty);
   } else {
     for (const chat of filtered) {
@@ -759,7 +853,7 @@ function renderSourcePicker({ gridId, countId, searchText, filterType, selectedS
 
       const sub = document.createElement("div");
       sub.className = "source-sub";
-      const kind = CHAT_KINDS[chat.chat_type] || "Chat";
+      const kind = t(CHAT_KINDS[chat.chat_type] || "picker.kindChat");
       sub.textContent = chat.username ? `${kind} • @${chat.username}` : kind;
 
       info.appendChild(title);
@@ -773,64 +867,30 @@ function renderSourcePicker({ gridId, countId, searchText, filterType, selectedS
   updateCount();
 }
 
+function renderSetupPicker() {
+  renderSourcePicker({
+    gridId: "setupChatGrid",
+    countId: "setupSelectedCount",
+    searchText: state.setupSearch,
+    filterType: state.setupFilterType,
+    selectedSet: state.setupSelectedIds,
+    submitBtnId: "completeSetupBtn",
+  });
+}
+
 async function openOnboardingSetup() {
   showView("setup");
   setAlert("setupAlert", "");
   state.setupSelectedIds = new Set();
-  el("setupChatGrid").innerHTML = `<p class="muted small">Loading your Telegram channels & chats...</p>`;
+  state.setupChatsLoaded = false;
+  el("setupSelectedCount").textContent = t("picker.selected", { count: 0 });
+  el("setupChatGrid").innerHTML = `<p class="muted small">${escapeHtml(t("picker.loading"))}</p>`;
   try {
     await fetchAllChats();
-    renderSourcePicker({
-      gridId: "setupChatGrid",
-      countId: "setupSelectedCount",
-      searchText: state.setupSearch,
-      filterType: state.setupFilterType,
-      selectedSet: state.setupSelectedIds,
-      submitBtnId: "completeSetupBtn",
-    });
+    state.setupChatsLoaded = true;
+    renderSetupPicker();
   } catch (err) {
-    setAlert("setupAlert", err.message);
-  }
-}
-
-async function openSettingsModal() {
-  setAlert("settingsAlert", "");
-  openSheet("settingsModal");
-  el("settingsChatGrid").innerHTML = `<p class="muted small">Loading channels & chats...</p>`;
-  const currentIds = (state.library?.sources || state.hubState?.sources || []).map((s) => s.chat_id);
-  state.settingsSelectedIds = new Set(currentIds);
-
-  try {
-    const [hubState] = await Promise.all([
-      apiFetch("/api/hub/state"),
-      fetchAllChats(),
-    ]);
-    state.hubState = hubState;
-    const tmdbStatus = hubState.tmdb_configured ? "TMDB active" : "TMDB not set";
-    const ffmpegStatus = hubState.ffmpeg_available
-      ? "ffmpeg frame extraction active"
-      : "ffmpeg not installed (on Windows, run the TeleFlix install command again; on a Mac, run 'brew install ffmpeg')";
-    el("previewStatusNote").textContent = `Preview engines: ${tmdbStatus} • Adjacent Telegram posters active • ${ffmpegStatus}`;
-    el("ratingsStatusNote").textContent = ratingsStatusText(hubState);
-
-    // Drop any previously saved IDs that no longer exist in accessible Telegram chats
-    const accessibleIds = new Set(state.allChats.map((c) => c.id));
-    for (const id of Array.from(state.settingsSelectedIds)) {
-      if (!accessibleIds.has(id)) {
-        state.settingsSelectedIds.delete(id);
-      }
-    }
-
-    renderSourcePicker({
-      gridId: "settingsChatGrid",
-      countId: "settingsSelectedCount",
-      searchText: state.settingsSearch,
-      filterType: state.settingsFilterType,
-      selectedSet: state.settingsSelectedIds,
-      submitBtnId: null,
-    });
-  } catch (err) {
-    setAlert("settingsAlert", err.message);
+    setAlert("setupAlert", errorText(err));
   }
 }
 
@@ -856,9 +916,12 @@ function animateCards(container) {
   });
 }
 
-async function loadHubLibrary() {
-  showView("hub");
-  showLibrarySkeleton();
+// Loads the library and shows it. With show: false it only refreshes the data (from Settings).
+async function loadHubLibrary({ show = true } = {}) {
+  if (show) {
+    showView("hub");
+    showLibrarySkeleton();
+  }
   const params = new URLSearchParams();
   if (state.filterChatId) params.set("chat_id", state.filterChatId);
   if (state.searchQuery.trim()) params.set("search", state.searchQuery.trim());
@@ -879,15 +942,17 @@ async function loadHubLibrary() {
 function renderSourceDropdown(sources) {
   const select = el("sourceFilterSelect");
   const prev = state.filterChatId;
-  select.innerHTML = `<option value="">All Sources (${sources.length})</option>`;
+  select.innerHTML = "";
+  select.add(new Option(t("nav.allSources", { count: sources.length }), ""));
   for (const s of sources) {
     const opt = document.createElement("option");
     opt.value = String(s.chat_id);
-    opt.textContent = `${s.title} (${s.item_count})`;
+    opt.textContent = t("nav.sourceWithCount", { title: s.title, count: s.item_count });
     select.appendChild(opt);
   }
   select.value = sources.some((s) => String(s.chat_id) === prev) ? prev : "";
   state.filterChatId = select.value;
+  scheduleNavFit();
 }
 
 function bestPreviewImage(item) {
@@ -905,16 +970,18 @@ const RATING_SITES = {
 // Every rating TeleFlix has for a title. "low" (shown in red) means under 50%.
 function itemRatings(item) {
   const list = [];
+  const decimal = (value) => I18n.formatNumber(value, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   if (Number.isFinite(item.imdb_rating) && item.imdb_rating > 0) {
-    const text = item.imdb_rating.toFixed(1);
-    list.push({ source: "imdb", text, low: item.imdb_rating < 5, url: item.imdb_url, label: `IMDb rating ${text} out of 10` });
+    const text = decimal(item.imdb_rating);
+    list.push({ source: "imdb", text, low: item.imdb_rating < 5, url: item.imdb_url, label: t("ratings.imdbLabel", { score: text }) });
   }
   if (Number.isInteger(item.rt_score)) {
-    list.push({ source: "rt", text: `${item.rt_score}%`, low: item.rt_score < 50, url: item.rt_url, label: `Rotten Tomatoes critics score ${item.rt_score}%` });
+    const text = I18n.formatNumber(item.rt_score / 100, { style: "percent" });
+    list.push({ source: "rt", text, low: item.rt_score < 50, url: item.rt_url, label: t("ratings.rtLabel", { score: text }) });
   }
   if (Number.isFinite(item.tmdb_rating) && item.tmdb_rating > 0) {
-    const text = item.tmdb_rating.toFixed(1);
-    list.push({ source: "tmdb", text, low: item.tmdb_rating < 5, url: item.tmdb_url, label: `TMDB user score ${text} out of 10` });
+    const text = decimal(item.tmdb_rating);
+    list.push({ source: "tmdb", text, low: item.tmdb_rating < 5, url: item.tmdb_url, label: t("ratings.tmdbLabel", { score: text }) });
   }
   return list;
 }
@@ -937,8 +1004,8 @@ function createRatingChip(rating, className) {
     chip.href = rating.url;
     chip.target = "_blank";
     chip.rel = "noopener noreferrer";
-    chip.title = `Open on ${site.site}`;
-    chip.setAttribute("aria-label", `${rating.label}. Opens ${site.site}.`);
+    chip.title = t("ratings.openOn", { site: site.site });
+    chip.setAttribute("aria-label", t("ratings.opensSite", { label: rating.label, site: site.site }));
     chip.addEventListener("click", (e) => e.stopPropagation()); // open the site, not the movie's details
   } else {
     chip.setAttribute("role", "img");
@@ -951,19 +1018,17 @@ function createRatingChip(rating, className) {
 
 function ratingsStatusText(s) {
   if (!s.omdb_configured) {
-    return s.tmdb_configured
-      ? "Ratings: TMDB only. Add an OMDb key to show IMDb and Rotten Tomatoes ratings too."
-      : "Ratings: off. Add the TMDB key, then an OMDb key, to show ratings.";
+    return s.tmdb_configured ? t("ratings.status.tmdbOnly") : t("ratings.status.off");
   }
   switch (s.ratings_status) {
     case "needs_tmdb":
-      return "Ratings: add the TMDB key above too. TeleFlix needs it to find each movie on IMDb.";
+      return t("ratings.status.needsTmdb");
     case "invalid_key":
-      return "Ratings: OMDb isn't accepting your key. Click the activation link in OMDb's email, then apply the key again.";
+      return t("ratings.status.invalidKey");
     case "limit_reached":
-      return "Ratings: today's free OMDb lookups are used up. TeleFlix will finish adding ratings by itself later.";
+      return t("ratings.status.limitReached");
     default:
-      return "Ratings: IMDb and Rotten Tomatoes are on.";
+      return t("ratings.status.on");
   }
 }
 
@@ -1096,7 +1161,7 @@ function renderHero(hero) {
     hero.release_year ? { text: String(hero.release_year), cls: "" } : null,
     ...displayRatings(hero).map((rating) => ({ rating })),
     { text: hero.chat_name, cls: "" },
-    !hero.browser_playable ? { text: "VLC Recommended", cls: "vlc" } : null,
+    !hero.browser_playable ? { text: t("hero.vlcRecommended"), cls: "vlc" } : null,
   ].filter(Boolean);
 
   for (const b of badgeList) {
@@ -1112,7 +1177,7 @@ function renderHero(hero) {
 
   el("heroTitle").textContent = hero.clean_title;
   el("heroMeta").textContent = [
-    hero.tmdb_genres?.length ? hero.tmdb_genres.slice(0, 3).join(", ") : null,
+    hero.tmdb_genres?.length ? I18n.formatList(hero.tmdb_genres.slice(0, 3), { type: "unit" }) : null,
     formatDuration(hero.duration_seconds),
     formatBytes(hero.file_size),
     hero.upload_date ? formatDate(hero.upload_date) : null,
@@ -1127,9 +1192,9 @@ function renderHero(hero) {
     cap.classList.add("hidden");
   }
 
-  setLabel(el("heroWatchlistBtn"), hero.in_watchlist ? "check" : "plus", hero.in_watchlist ? "In My List" : "My List");
+  setLabel(el("heroWatchlistBtn"), hero.in_watchlist ? "check" : "plus", t(hero.in_watchlist ? "detail.inMyList" : "nav.myList"));
   const heroResume = canResumeItem(hero);
-  setLabel(el("heroPlayBtn"), "play", heroResume ? `Resume ${formatClock(hero.watch_position_seconds)}` : "Play");
+  setLabel(el("heroPlayBtn"), "play", heroResume ? t("detail.resumeAt", { time: formatClock(hero.watch_position_seconds) }) : t("detail.play"));
   el("heroRestartBtn").classList.toggle("hidden", !heroResume);
   el("heroPlayBtn").onclick = () => openDetailModal(hero, true, false);
   el("heroRestartBtn").onclick = () => openDetailModal(hero, true, true);
@@ -1137,6 +1202,14 @@ function renderHero(hero) {
   el("heroInfoBtn").onclick = () => openDetailModal(hero, false, false);
   el("heroWatchlistBtn").onclick = () => toggleWatchlist(hero, el("heroWatchlistBtn"));
 }
+
+// TeleFlix's own rows; rows named after a channel or genre keep their name.
+const ROW_TITLES = {
+  continue: "rows.continue",
+  watchlist: "nav.myList",
+  recent: "rows.recent",
+  hd: "rows.hd",
+};
 
 function renderHub(data) {
   const isFiltered = Boolean(state.filterChatId || state.searchQuery.trim() || state.navMode === "watchlist");
@@ -1160,10 +1233,10 @@ function renderHub(data) {
     gridSection.classList.remove("hidden");
     el("hubGridTitle").textContent =
       state.navMode === "watchlist"
-        ? `My List (${data.total})`
-        : `Matching Videos (${data.total})`;
+        ? t("hub.myListCount", { count: data.total })
+        : t("hub.matchingCount", { count: data.total });
     if (data.items.length === 0) {
-      el("hubGrid").innerHTML = `<p class="muted">No videos match your filter.</p>`;
+      el("hubGrid").innerHTML = `<p class="muted">${escapeHtml(t("hub.noMatches"))}</p>`;
     } else {
       for (const item of data.items) {
         el("hubGrid").appendChild(createMovieCard(item));
@@ -1187,7 +1260,7 @@ function renderHub(data) {
     header.className = "row-header";
     const h2 = document.createElement("h2");
     h2.className = "row-title";
-    h2.textContent = row.title;
+    h2.textContent = ROW_TITLES[row.key] ? t(ROW_TITLES[row.key]) : row.title;
     header.appendChild(h2);
 
     const track = document.createElement("div");
@@ -1205,7 +1278,7 @@ function renderHub(data) {
 
 /* ---------- Detail Modal & Browser Playback ---------- */
 
-function setPlayerLoading(isLoading, text = "Loading stream…", previewItem = null) {
+function setPlayerLoading(isLoading, text = t("player.loadingStream"), previewItem = null) {
   const overlay = el("playerLoadingOverlay");
   if (!overlay) return;
   el("playerLoadingText").textContent = text;
@@ -1316,10 +1389,11 @@ function openDetailModal(item, autoPlay = false, startOver = false) {
   badges.appendChild(srcBadge);
 
   el("modalTitle").textContent = item.clean_title;
-  setLabel(el("modalWatchlistBtn"), item.in_watchlist ? "check" : "plus", item.in_watchlist ? "In My List" : "My List");
+  setLabel(el("modalWatchlistBtn"), item.in_watchlist ? "check" : "plus", t(item.in_watchlist ? "detail.inMyList" : "nav.myList"));
 
   if (!item.browser_playable && item.streaming_note) {
-    warning.textContent = item.streaming_note;
+    const format = formatName(item);
+    warning.textContent = format ? t("detail.needsVlcFormat", { format }) : t("detail.needsVlc");
     warning.classList.remove("hidden");
   } else {
     warning.classList.add("hidden");
@@ -1337,20 +1411,20 @@ function openDetailModal(item, autoPlay = false, startOver = false) {
   metaGrid.innerHTML = "";
   // Plain words, and only what's known.
   const entries = [
-    ["Length", formatDuration(item.duration_seconds)],
-    ["Genres", item.tmdb_genres?.length ? item.tmdb_genres.join(", ") : ""],
-    ["Picture", item.width && item.height ? `${item.width} × ${item.height}` : ""],
-    ["Size", item.file_size ? formatBytes(item.file_size) : ""],
-    ["File type", formatName(item)],
-    ["From", item.chat_name],
-    ["Added", item.upload_date ? formatDate(item.upload_date) : ""],
-    ["File name", item.file_name],
+    ["detail.meta.length", formatDuration(item.duration_seconds)],
+    ["detail.meta.genres", item.tmdb_genres?.length ? I18n.formatList(item.tmdb_genres, { type: "unit" }) : ""],
+    ["detail.meta.picture", item.width && item.height ? `${item.width} × ${item.height}` : ""],
+    ["detail.meta.size", item.file_size ? formatBytes(item.file_size) : ""],
+    ["detail.meta.fileType", formatName(item)],
+    ["detail.meta.from", item.chat_name],
+    ["detail.meta.added", item.upload_date ? formatDate(item.upload_date) : ""],
+    ["detail.meta.fileName", item.file_name],
   ].filter(([, val]) => val);
-  for (const [label, val] of entries) {
+  for (const [labelKey, val] of entries) {
     const div = document.createElement("div");
-    div.className = label === "File name" ? "detail-meta-item wide" : "detail-meta-item";
+    div.className = labelKey === "detail.meta.fileName" ? "detail-meta-item wide" : "detail-meta-item";
     div.innerHTML = `<span></span><strong></strong>`;
-    div.querySelector("span").textContent = label;
+    div.querySelector("span").textContent = t(labelKey);
     div.querySelector("strong").textContent = val;
     metaGrid.appendChild(div);
   }
@@ -1369,7 +1443,7 @@ function openDetailModal(item, autoPlay = false, startOver = false) {
   }
 
   const modalResume = canResumeItem(item);
-  setLabel(el("modalPlayBtn"), "play", modalResume ? `Resume ${formatClock(item.watch_position_seconds)}` : "Play");
+  setLabel(el("modalPlayBtn"), "play", modalResume ? t("detail.resumeAt", { time: formatClock(item.watch_position_seconds) }) : t("detail.play"));
   el("modalRestartBtn").classList.toggle("hidden", !modalResume);
 
   el("modalPlayBtn").onclick = () => startBrowserPlayback(item, false, false);
@@ -1382,9 +1456,9 @@ function openDetailModal(item, autoPlay = false, startOver = false) {
   el("modalCopyUrlBtn").onclick = async () => {
     try {
       await copyToClipboard(externalUrl);
-      showToast("Stream URL copied for VLC / MX Player");
+      showToast(t("detail.linkCopied"));
     } catch {
-      showToast("Select and copy the URL below manually.");
+      showToast(t("detail.copyManually"));
     }
   };
 
@@ -1427,7 +1501,7 @@ function attachHlsStream(playlistUrl, resumeSeconds) {
   const keepBackdrop = el("videoPlayer").readyState < 2 ? state.activeItem : null;
   setPlayerLoading(
     true,
-    resumeSeconds > 2 ? `Resuming at ${formatClock(resumeSeconds)}…` : "Buffering video…",
+    resumeSeconds > 2 ? t("player.resumingAt", { time: formatClock(resumeSeconds) }) : t("player.buffering"),
     keepBackdrop
   );
 
@@ -1470,7 +1544,7 @@ function attachHlsStream(playlistUrl, resumeSeconds) {
   }
 
   setPlayerLoading(false);
-  el("hlsStatusText").textContent = "HLS not supported in this browser; try Open in VLC.";
+  el("hlsStatusText").textContent = t("player.hlsUnsupported");
 }
 
 function populateHlsSelectors(tracks, item) {
@@ -1481,7 +1555,7 @@ function populateHlsSelectors(tracks, item) {
 
   audioSel.innerHTML = "";
   if (tracks.audio_tracks.length === 0) {
-    audioSel.add(new Option("Default Audio", "0"));
+    audioSel.add(new Option(t("player.defaultAudio"), "0"));
     audioSel.disabled = true;
   } else {
     audioSel.disabled = tracks.audio_tracks.length <= 1;
@@ -1493,7 +1567,7 @@ function populateHlsSelectors(tracks, item) {
   audioWrap.classList.remove("hidden");
 
   subSel.innerHTML = "";
-  subSel.add(new Option("Off", "-1"));
+  subSel.add(new Option(t("player.subtitlesOff"), "-1"));
   const textSubs = tracks.subtitle_tracks.filter((s) => s.is_text);
   for (const s of textSubs) {
     subSel.add(new Option(s.label, String(s.index)));
@@ -1516,7 +1590,7 @@ function populateHlsSelectors(tracks, item) {
   subWrap.classList.remove("hidden");
 }
 
-function ensureTextTrack(label = "Subtitles") {
+function ensureTextTrack(label = t("player.subtitles")) {
   const video = el("videoPlayer");
   if (!state.subtitleTrackObj) {
     state.subtitleTrackObj = video.addTextTrack("subtitles", label, "en");
@@ -1620,9 +1694,9 @@ async function startHlsPlayback(item, resumeSeconds) {
   const warning = el("playerWarning");
   const playBtn = el("modalPlayBtn");
 
-  setButtonLoading(playBtn, true, "Starting HLS…");
-  setPlayerLoading(true, "Inspecting audio & subtitle tracks…", item);
-  statusText.textContent = "Probing audio & subtitles…";
+  setButtonLoading(playBtn, true, t("player.startingConverter"));
+  setPlayerLoading(true, t("player.inspectingTracks"), item);
+  statusText.textContent = t("player.checkingTracks");
   warning.classList.add("hidden");
 
   const tokenParam = new URL(fullStreamUrl(item.stream_url)).search;
@@ -1634,7 +1708,7 @@ async function startHlsPlayback(item, resumeSeconds) {
     const savedAudio = Number.isInteger(item.selected_audio_idx) ? item.selected_audio_idx : 0;
     state.hlsAudioIdx = Math.min(Math.max(0, savedAudio), maxAudioIdx);
     populateHlsSelectors(tracks, item);
-    statusText.textContent = "FFmpeg HLS active";
+    statusText.textContent = t("player.converterOn");
     const qAmp = tokenParam ? tokenParam.replace("?", "&") : "";
     const masterUrl = fullStreamUrl(
       `/api/hls/${item.chat_id}/${item.message_id}/master.m3u8?audio=${state.hlsAudioIdx}${qAmp}`
@@ -1642,8 +1716,8 @@ async function startHlsPlayback(item, resumeSeconds) {
     attachHlsStream(masterUrl, resumeSeconds);
   } catch (err) {
     setPlayerLoading(false);
-    statusText.textContent = `HLS unavailable: ${err.message}`;
-    warning.textContent = `Could not start HLS transcode (${err.message}). Try Open in VLC.`;
+    statusText.textContent = t("player.converterUnavailable", { error: err.message });
+    warning.textContent = t("player.converterFailed", { error: err.message });
     warning.classList.remove("hidden");
   } finally {
     setButtonLoading(playBtn, false);
@@ -1668,10 +1742,10 @@ function startBrowserPlayback(item, forceHls = false, startOver = false) {
   state.pendingResumeSeconds = resumePos;
   setPlayerLoading(
     true,
-    resumePos > 2 ? `Resuming at ${formatClock(resumePos)}…` : "Loading stream…",
+    resumePos > 2 ? t("player.resumingAt", { time: formatClock(resumePos) }) : t("player.loadingStream"),
     item
   );
-  el("hlsStatusText").textContent = "Direct HTML5 stream";
+  el("hlsStatusText").textContent = t("player.direct");
   video.src = fullStreamUrl(item.stream_url);
   video.onloadedmetadata = applyPendingSeek;
   video.oncanplay = applyPendingSeek;
@@ -1707,17 +1781,17 @@ async function persistProgress(item, positionSeconds, durationSeconds) {
 
 async function toggleWatchlist(item, btn = null) {
   const nextVal = !item.in_watchlist;
-  setButtonLoading(btn, true, "Saving…");
+  setButtonLoading(btn, true, t("common.saving"));
   try {
     await apiFetch(`/api/hub/media/${item.chat_id}/${item.message_id}/watchlist`, {
       method: "POST",
       body: JSON.stringify({ in_watchlist: nextVal }),
     });
     item.in_watchlist = nextVal;
-    showToast(nextVal ? `Added "${item.clean_title}" to My List` : `Removed "${item.clean_title}" from My List`);
+    showToast(t(nextVal ? "detail.addedToList" : "detail.removedFromList", { title: item.clean_title }));
     await loadHubLibrary();
     if (state.activeItem && state.activeItem.message_id === item.message_id && state.activeItem.chat_id === item.chat_id) {
-      setLabel(el("modalWatchlistBtn"), nextVal ? "check" : "plus", nextVal ? "In My List" : "My List");
+      setLabel(el("modalWatchlistBtn"), nextVal ? "check" : "plus", t(nextVal ? "detail.inMyList" : "nav.myList"));
     }
   } catch (err) {
     showToast(err.message);
@@ -1727,6 +1801,21 @@ async function toggleWatchlist(item, btn = null) {
 }
 
 /* ---------- Event Listeners ---------- */
+
+el("languageForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  setAlert("authAlert", "");
+  const btn = el("languageContinueBtn");
+  setButtonLoading(btn, true, t("common.saving"));
+  try {
+    await saveLanguage(I18n.locale);
+    renderAuthForm(state.auth);
+  } catch (err) {
+    setAlert("authAlert", errorText(err));
+  } finally {
+    setButtonLoading(btn, false);
+  }
+});
 
 el("apiIdInput").addEventListener("paste", handleKeysPaste);
 el("apiHashInput").addEventListener("paste", handleKeysPaste);
@@ -1755,7 +1844,7 @@ async function requestLoginCode(btn, phone) {
     payload.api_id = state.pendingKeys.apiId;
     payload.api_hash = state.pendingKeys.apiHash;
   }
-  setButtonLoading(btn, true, "Sending code…");
+  setButtonLoading(btn, true, t("auth.phone.sending"));
   try {
     const auth = await apiFetch("/api/auth/start", { method: "POST", body: JSON.stringify(payload) });
     state.pendingKeys = null;
@@ -1786,7 +1875,7 @@ el("resendCodeBtn").addEventListener("click", async () => {
     return;
   }
   if (await requestLoginCode(el("resendCodeBtn"), phone)) {
-    showToast("Asked Telegram for a new code. Check your Telegram app.");
+    showToast(t("auth.code.resent"));
   }
 });
 
@@ -1796,7 +1885,7 @@ el("verifyCodeForm").addEventListener("submit", async (e) => {
   const code = readCode();
   if (!code) return;
   const btn = el("verifyCodeBtn");
-  setButtonLoading(btn, true, "Signing in…");
+  setButtonLoading(btn, true, t("auth.code.signingIn"));
   try {
     const auth = await apiFetch("/api/auth/verify-code", {
       method: "POST",
@@ -1815,10 +1904,10 @@ el("verifyPasswordForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   setAlert("authAlert", "");
   const password = el("passwordInput").value;
-  setFieldError("passwordError", "passwordInput", password ? "" : "Type your Telegram password.");
+  setFieldError("passwordError", "passwordInput", password ? "" : () => t("auth.password.missing"));
   if (!password) return;
   const btn = el("verifyPasswordBtn");
-  setButtonLoading(btn, true, "Unlocking…");
+  setButtonLoading(btn, true, t("auth.password.unlocking"));
   try {
     const auth = await apiFetch("/api/auth/verify-password", {
       method: "POST",
@@ -1833,11 +1922,14 @@ el("verifyPasswordForm").addEventListener("submit", async (e) => {
   }
 });
 
+function updatePasswordToggle() {
+  el("togglePasswordBtn").textContent = t(el("passwordInput").type === "password" ? "auth.password.show" : "auth.password.hide");
+}
+
 el("togglePasswordBtn").addEventListener("click", () => {
   const input = el("passwordInput");
-  const show = input.type === "password";
-  input.type = show ? "text" : "password";
-  el("togglePasswordBtn").textContent = show ? "Hide" : "Show";
+  input.type = input.type === "password" ? "text" : "password";
+  updatePasswordToggle();
 });
 
 el("restartAuthBtn").addEventListener("click", () => {
@@ -1846,14 +1938,16 @@ el("restartAuthBtn").addEventListener("click", () => {
   renderAuthForm({ ...state.auth, state: "disconnected" }, "phone");
 });
 
-el("logoutBtn").addEventListener("click", async () => {
-  const btn = el("logoutBtn");
-  setButtonLoading(btn, true, "Signing out…");
+async function signOut(btn) {
+  setButtonLoading(btn, true, t("account.signingOut"));
   try {
     stopPlayer();
     const auth = await apiFetch("/api/auth/logout", { method: "POST" });
     state.library = null;
     state.hubState = null;
+    state.botList = null;
+    state.botConfig = null;
+    clearRoute();
     renderAuthBar(auth);
     renderAuthForm(auth);
   } catch (err) {
@@ -1861,19 +1955,15 @@ el("logoutBtn").addEventListener("click", async () => {
   } finally {
     setButtonLoading(btn, false);
   }
-});
+}
+
+el("logoutBtn").addEventListener("click", () => signOut(el("logoutBtn")));
+el("settingsLogoutBtn").addEventListener("click", () => signOut(el("settingsLogoutBtn")));
 
 // Setup picker filters & submit
 el("setupChatSearch").addEventListener("input", (e) => {
   state.setupSearch = e.target.value;
-  renderSourcePicker({
-    gridId: "setupChatGrid",
-    countId: "setupSelectedCount",
-    searchText: state.setupSearch,
-    filterType: state.setupFilterType,
-    selectedSet: state.setupSelectedIds,
-    submitBtnId: "completeSetupBtn",
-  });
+  renderSetupPicker();
 });
 
 el("setupTypeFilters").addEventListener("click", (e) => {
@@ -1882,43 +1972,282 @@ el("setupTypeFilters").addEventListener("click", (e) => {
   for (const p of el("setupTypeFilters").querySelectorAll(".pill")) p.classList.remove("active");
   btn.classList.add("active");
   state.setupFilterType = btn.dataset.type || "";
-  renderSourcePicker({
-    gridId: "setupChatGrid",
-    countId: "setupSelectedCount",
-    searchText: state.setupSearch,
-    filterType: state.setupFilterType,
-    selectedSet: state.setupSelectedIds,
-    submitBtnId: "completeSetupBtn",
-  });
+  renderSetupPicker();
 });
 
 el("completeSetupBtn").addEventListener("click", async () => {
   setAlert("setupAlert", "");
   const btn = el("completeSetupBtn");
-  setButtonLoading(btn, true, "Indexing selected channels…");
+  setButtonLoading(btn, true, t("setup.building"));
   try {
     const res = await apiFetch("/api/hub/setup", {
       method: "POST",
       body: JSON.stringify({ source_ids: Array.from(state.setupSelectedIds) }),
     });
-    showToast(`TeleFlix ready! Indexed ${res.total_items} video(s).`);
+    state.hubState = { ...(state.hubState || {}), setup_completed: true };
+    showToast(t("setup.ready", { count: res.total_items }));
     await loadHubLibrary();
   } catch (err) {
-    setAlert("setupAlert", err.message);
+    setAlert("setupAlert", errorText(err));
   } finally {
     setButtonLoading(btn, false);
     btn.disabled = state.setupSelectedIds.size === 0;
   }
 });
 
-// Settings modal filters & save
-el("settingsBtn").addEventListener("click", openSettingsModal);
-el("emptyManageChannelsBtn").addEventListener("click", openSettingsModal);
-el("closeSettingsBtn").addEventListener("click", () => closeSheet("settingsModal"));
-el("cancelSettingsBtn").addEventListener("click", () => closeSheet("settingsModal"));
+/* ---------- Language ---------- */
 
-el("settingsChatSearch").addEventListener("input", (e) => {
-  state.settingsSearch = e.target.value;
+// The language lists: in the first-time setup, in Settings and in the language window.
+const LANGUAGE_LISTS = ["setupLanguageList", "settingsLanguageList", "sheetLanguageList"];
+
+function renderLanguageList(container) {
+  const selected = I18n.locale;
+  container.innerHTML = "";
+  for (const lang of I18n.LANGUAGES) {
+    const on = lang.code === selected;
+    const option = document.createElement("button");
+    option.type = "button";
+    option.className = `language-option${on ? " selected" : ""}`;
+    option.setAttribute("role", "radio");
+    option.setAttribute("aria-checked", String(on));
+    option.tabIndex = on ? 0 : -1;
+    option.dataset.code = lang.code;
+
+    const text = document.createElement("span");
+    text.className = "language-text";
+    const name = document.createElement("span");
+    name.className = "language-name";
+    name.lang = lang.code;
+    name.textContent = lang.name;
+    text.appendChild(name);
+    // Each language in its own script, and under it its name in the current language.
+    const localName = I18n.languageName(lang.code);
+    if (localName && localName !== lang.name) {
+      const sub = document.createElement("span");
+      sub.className = "language-sub";
+      sub.textContent = localName;
+      text.appendChild(sub);
+    }
+    const check = document.createElement("span");
+    check.className = "language-check";
+    check.setAttribute("aria-hidden", "true");
+    check.innerHTML = iconSvg("check");
+    option.append(text, check);
+    container.appendChild(option);
+  }
+}
+
+function renderLanguageLists() {
+  for (const id of LANGUAGE_LISTS) renderLanguageList(el(id));
+}
+
+// The language button on the setup screens shows the current language's own name.
+function updateLanguageSwitch() {
+  const current = I18n.LANGUAGES.find((l) => l.code === I18n.locale);
+  document.querySelectorAll(".lang-switch").forEach((btn) => {
+    const name = btn.querySelector(".lang-switch-name");
+    name.textContent = current?.name || "";
+    name.lang = I18n.locale;
+    btn.classList.toggle("hidden", state.currentView === "auth" && state.authStep === "language");
+  });
+}
+
+async function saveLanguage(code) {
+  state.prefs = await apiFetch("/api/preferences", { method: "PUT", body: JSON.stringify({ language: code }) });
+}
+
+// In the first-time setup a choice shows at once and is saved by Continue;
+// in Settings and the language window it's saved straight away.
+async function chooseLanguage(code, listId) {
+  const changed = await I18n.setLocale(code);
+  if (!changed) return;
+  if (listId === "setupLanguageList") {
+    el(listId).querySelector('[aria-checked="true"]')?.focus();
+    return;
+  }
+  try {
+    await saveLanguage(code);
+    showToast(t("language.changed"));
+  } catch (err) {
+    showToast(err.message);
+  }
+  el(listId).querySelector('[aria-checked="true"]')?.focus();
+}
+
+// Radio group keyboard pattern (WAI-ARIA): arrows move and choose, Home and End jump.
+for (const id of LANGUAGE_LISTS) {
+  const list = el(id);
+  list.addEventListener("click", (e) => {
+    const option = e.target.closest(".language-option");
+    if (option) chooseLanguage(option.dataset.code, id);
+  });
+  list.addEventListener("keydown", (e) => {
+    const keys = ["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft", "Home", "End"];
+    if (!keys.includes(e.key)) return;
+    e.preventDefault();
+    const codes = I18n.LANGUAGES.map((l) => l.code);
+    const idx = codes.indexOf(I18n.locale);
+    let next = idx;
+    if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = codes.length - 1;
+    else if (e.key === "ArrowDown" || e.key === "ArrowRight") next = (idx + 1) % codes.length;
+    else next = (idx - 1 + codes.length) % codes.length;
+    chooseLanguage(codes[next], id);
+  });
+}
+
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("[data-open-language]")) return;
+  renderLanguageList(el("sheetLanguageList"));
+  openSheet("languageSheet");
+  setTimeout(() => el("sheetLanguageList").querySelector('[aria-checked="true"]')?.focus(), 0);
+});
+el("closeLanguageBtn").addEventListener("click", () => closeSheet("languageSheet"));
+el("languageSheet").addEventListener("click", (e) => {
+  if (e.target === el("languageSheet")) closeSheet("languageSheet");
+});
+
+// Redraw what the page drew itself; I18n.apply has already redone the fixed texts.
+window.addEventListener("teleflix:languagechange", () => {
+  renderLanguageLists();
+  updateLanguageSwitch();
+  updatePasswordToggle();
+  if (state.authStep === "code") renderCodeSentText(state.auth?.phone);
+  if (state.currentView === "setup") {
+    if (state.setupChatsLoaded) renderSetupPicker();
+    else el("setupSelectedCount").textContent = t("picker.selected", { count: state.setupSelectedIds.size });
+  }
+  if (state.library) {
+    renderSourceDropdown(state.library.sources);
+    renderHub(state.library);
+  }
+  if (state.currentView === "settings") redrawSettingsPane();
+  for (const box of liveMessages) {
+    if (!document.contains(box)) liveMessages.delete(box);
+    else if (!box.classList.contains("hidden")) box.textContent = box._message();
+  }
+  scheduleNavFit();
+});
+
+/* ---------- Settings page ---------- */
+
+const SETTINGS_PANES = ["language", "channels", "movie-info", "find-movie", "phone", "account"];
+const wideScreen = window.matchMedia("(min-width: 761px)");
+
+// Addresses: #/settings and #/settings/<pane>; anything else is the library.
+function parseRoute() {
+  const [section, pane] = location.hash.replace(/^#\/?/, "").split("/");
+  if (section === "settings") return { view: "settings", pane: SETTINGS_PANES.includes(pane) ? pane : null };
+  return { view: "library", pane: null };
+}
+
+function clearRoute() {
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+}
+
+function canUseLibrary() {
+  return state.auth?.state === "authorized" && Boolean(state.hubState?.setup_completed || state.library?.setup_completed);
+}
+
+async function route() {
+  const target = parseRoute();
+  if (target.view === "settings") {
+    if (!canUseLibrary()) {
+      clearRoute();
+      return;
+    }
+    openSettings(target.pane);
+  } else if (state.currentView === "settings") {
+    await loadHubLibrary();
+  }
+}
+
+window.addEventListener("hashchange", () => {
+  route().catch((err) => showToast(err.message));
+});
+
+// Phones show the list of settings or one pane; wider screens show both.
+wideScreen.addEventListener("change", () => {
+  if (state.currentView === "settings") openSettings(parseRoute().pane);
+});
+
+function openSettings(pane) {
+  const shown = pane || (wideScreen.matches ? state.lastSettingsPane || SETTINGS_PANES[0] : null);
+  const wasSettings = state.currentView === "settings";
+  showView("settings");
+  el("settingsSection").classList.toggle("is-root", !shown);
+  for (const id of SETTINGS_PANES) el(`settingsPane-${id}`).classList.toggle("hidden", id !== shown);
+  document.querySelectorAll(".settings-nav a").forEach((link) => {
+    const on = link.dataset.pane === shown;
+    link.classList.toggle("is-active", on);
+    if (on) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
+  if (!shown) {
+    state.settingsPane = null;
+    return;
+  }
+  if (shown !== state.settingsPane) {
+    state.settingsPane = shown;
+    state.lastSettingsPane = shown;
+    enterSettingsPane(shown);
+    const paneEl = el(`settingsPane-${shown}`);
+    if (wasSettings) animateIn(paneEl, [{ opacity: 0, transform: "translateX(12px)" }, { opacity: 1, transform: "none" }], { duration: 300 });
+    if (!wideScreen.matches) window.scrollTo({ top: 0 });
+    el(`paneTitle-${shown}`).setAttribute("tabindex", "-1");
+    if (wasSettings) el(`paneTitle-${shown}`).focus({ preventScroll: true });
+  }
+}
+
+function enterSettingsPane(pane) {
+  switch (pane) {
+    case "language":
+      renderLanguageList(el("settingsLanguageList"));
+      break;
+    case "channels":
+      loadChannelsPane();
+      break;
+    case "movie-info":
+      loadMovieInfoPane();
+      break;
+    case "find-movie":
+      loadFindSettingsPane();
+      break;
+    case "account":
+      renderAccountPane();
+      break;
+    default:
+      break;
+  }
+}
+
+// After a language change: redraw the open pane without reloading it.
+function redrawSettingsPane() {
+  switch (state.settingsPane) {
+    case "channels":
+      if (state.allChats.length) renderChannelsPicker();
+      break;
+    case "movie-info":
+      renderMovieInfoStatus();
+      break;
+    case "find-movie":
+      if (state.botList) populateFindSettings();
+      break;
+    case "account":
+      renderAccountPane();
+      break;
+    default:
+      break;
+  }
+}
+
+/* Channels */
+
+function sameIds(a, b) {
+  return a.size === b.size && [...a].every((id) => b.has(id));
+}
+
+function renderChannelsPicker() {
   renderSourcePicker({
     gridId: "settingsChatGrid",
     countId: "settingsSelectedCount",
@@ -1926,7 +2255,35 @@ el("settingsChatSearch").addEventListener("input", (e) => {
     filterType: state.settingsFilterType,
     selectedSet: state.settingsSelectedIds,
     submitBtnId: null,
+    onChange: () => {
+      el("saveSettingsBtn").disabled = sameIds(state.settingsSelectedIds, state.savedSourceIds);
+    },
   });
+}
+
+async function loadChannelsPane() {
+  setAlert("settingsAlert", "");
+  el("saveSettingsBtn").disabled = true;
+  el("settingsSelectedCount").textContent = "";
+  el("settingsChatGrid").innerHTML = `<p class="muted small">${escapeHtml(t("picker.loading"))}</p>`;
+  try {
+    const [hubState] = await Promise.all([apiFetch("/api/hub/state"), fetchAllChats()]);
+    state.hubState = hubState;
+    // Only channels and chats this Telegram account can still open.
+    const accessibleIds = new Set(state.allChats.map((c) => c.id));
+    const saved = hubState.sources.map((s) => s.chat_id).filter((id) => accessibleIds.has(id));
+    state.savedSourceIds = new Set(saved);
+    state.settingsSelectedIds = new Set(saved);
+    renderChannelsPicker();
+  } catch (err) {
+    el("settingsChatGrid").innerHTML = "";
+    setAlert("settingsAlert", errorText(err));
+  }
+}
+
+el("settingsChatSearch").addEventListener("input", (e) => {
+  state.settingsSearch = e.target.value;
+  renderChannelsPicker();
 });
 
 el("settingsTypeFilters").addEventListener("click", (e) => {
@@ -1935,19 +2292,59 @@ el("settingsTypeFilters").addEventListener("click", (e) => {
   for (const p of el("settingsTypeFilters").querySelectorAll(".pill")) p.classList.remove("active");
   btn.classList.add("active");
   state.settingsFilterType = btn.dataset.type || "";
-  renderSourcePicker({
-    gridId: "settingsChatGrid",
-    countId: "settingsSelectedCount",
-    searchText: state.settingsSearch,
-    filterType: state.settingsFilterType,
-    selectedSet: state.settingsSelectedIds,
-    submitBtnId: null,
-  });
+  renderChannelsPicker();
 });
+
+el("saveSettingsBtn").addEventListener("click", async () => {
+  setAlert("settingsAlert", "");
+  const btn = el("saveSettingsBtn");
+  setButtonLoading(btn, true, t("channels.updating"));
+  let saved = false;
+  try {
+    const res = await apiFetch("/api/hub/sources", {
+      method: "PUT",
+      body: JSON.stringify({ source_ids: Array.from(state.settingsSelectedIds) }),
+    });
+    state.savedSourceIds = new Set(state.settingsSelectedIds);
+    saved = true;
+    showToast(t("channels.updated", { count: res.total_items }));
+    await loadHubLibrary({ show: false });
+  } catch (err) {
+    setAlert("settingsAlert", errorText(err));
+  } finally {
+    setButtonLoading(btn, false);
+    btn.disabled = saved || sameIds(state.settingsSelectedIds, state.savedSourceIds);
+  }
+});
+
+/* Movie info and ratings */
+
+function renderMovieInfoStatus() {
+  const s = state.hubState;
+  if (!s) return;
+  el("previewStatusNote").textContent = [
+    t(s.tmdb_configured ? "movieInfo.status.tmdbOn" : "movieInfo.status.tmdbOff"),
+    t("movieInfo.status.telegramPosters"),
+    t(s.ffmpeg_available ? "movieInfo.status.ffmpegOn" : "movieInfo.status.ffmpegOff"),
+  ].join(" • ");
+  el("ratingsStatusNote").textContent = ratingsStatusText(s);
+}
+
+async function loadMovieInfoPane() {
+  setAlert("movieInfoAlert", "");
+  setFieldError("omdbKeyError", "omdbKeyInput", "");
+  try {
+    state.hubState = await apiFetch("/api/hub/state");
+    renderMovieInfoStatus();
+  } catch (err) {
+    setAlert("movieInfoAlert", errorText(err));
+  }
+}
 
 el("saveTmdbBtn").addEventListener("click", async () => {
   const btn = el("saveTmdbBtn");
-  setButtonLoading(btn, true, "Applying…");
+  setAlert("movieInfoAlert", "");
+  setButtonLoading(btn, true, t("movieInfo.applying"));
   try {
     const key = el("tmdbKeyInput").value.trim();
     const res = await apiFetch("/api/hub/settings", {
@@ -1956,11 +2353,11 @@ el("saveTmdbBtn").addEventListener("click", async () => {
     });
     state.hubState = res;
     el("tmdbKeyInput").value = "";
-    el("ratingsStatusNote").textContent = ratingsStatusText(res);
-    showToast(res.tmdb_configured ? "TMDB enrichment complete!" : "TMDB key cleared.");
-    await loadHubLibrary();
+    renderMovieInfoStatus();
+    showToast(t(res.tmdb_configured ? "movieInfo.tmdbSaved" : "movieInfo.tmdbRemoved"));
+    await loadHubLibrary({ show: false });
   } catch (err) {
-    setAlert("settingsAlert", err.message);
+    setAlert("movieInfoAlert", errorText(err));
   } finally {
     setButtonLoading(btn, false);
   }
@@ -1972,13 +2369,14 @@ el("saveOmdbBtn").addEventListener("click", async () => {
   const btn = el("saveOmdbBtn");
   const input = el("omdbKeyInput");
   const key = input.value.trim();
+  setAlert("movieInfoAlert", "");
   setFieldError("omdbKeyError", "omdbKeyInput", "");
   if (!key && !state.hubState?.omdb_configured) {
-    setFieldError("omdbKeyError", "omdbKeyInput", "Paste your OMDb key first.");
+    setFieldError("omdbKeyError", "omdbKeyInput", () => t("movieInfo.omdbMissing"));
     input.focus();
     return;
   }
-  setButtonLoading(btn, true, key ? "Checking…" : "Removing…");
+  setButtonLoading(btn, true, t(key ? "movieInfo.checking" : "movieInfo.removing"));
   try {
     const res = await apiFetch("/api/hub/settings", {
       method: "PUT",
@@ -1986,46 +2384,39 @@ el("saveOmdbBtn").addEventListener("click", async () => {
     });
     state.hubState = res;
     input.value = "";
-    el("ratingsStatusNote").textContent = ratingsStatusText(res);
-    showToast(res.omdb_configured ? "Ratings are on. IMDb and Rotten Tomatoes scores will appear on your movies." : "OMDb key removed.");
-    await loadHubLibrary();
+    renderMovieInfoStatus();
+    showToast(t(res.omdb_configured ? "movieInfo.omdbSaved" : "movieInfo.omdbRemoved"));
+    await loadHubLibrary({ show: false });
   } catch (err) {
     if (err.status === 400) {
-      setFieldError("omdbKeyError", "omdbKeyInput", err.message);
+      setFieldError("omdbKeyError", "omdbKeyInput", errorText(err));
       input.focus();
     } else {
-      setAlert("settingsAlert", err.message);
+      setAlert("movieInfoAlert", errorText(err));
     }
   } finally {
     setButtonLoading(btn, false);
   }
 });
 
-el("saveSettingsBtn").addEventListener("click", async () => {
-  setAlert("settingsAlert", "");
-  const btn = el("saveSettingsBtn");
-  setButtonLoading(btn, true, "Updating library…");
-  try {
-    const res = await apiFetch("/api/hub/sources", {
-      method: "PUT",
-      body: JSON.stringify({ source_ids: Array.from(state.settingsSelectedIds) }),
-    });
-    closeSheet("settingsModal");
-    showToast(`Sources updated (${res.total_items} video(s) in library)`);
-    await loadHubLibrary();
-  } catch (err) {
-    setAlert("settingsAlert", err.message);
-  } finally {
-    setButtonLoading(btn, false);
-  }
-});
+/* Watch on phone */
+
+el("openPhoneSetupBtn").addEventListener("click", () => window.openMobileSheet?.());
+
+/* Account */
+
+function renderAccountPane() {
+  el("settingsAccountName").textContent = accountName(state.auth);
+  el("settingsAccountInitial").textContent = accountInitial(state.auth);
+}
+
 
 async function runSync(loadOlder = false, btn = el("syncBtn")) {
-  setButtonLoading(btn, true, loadOlder ? "Scanning…" : "Syncing…");
+  setButtonLoading(btn, true, t(loadOlder ? "channels.scanning" : "nav.syncing"));
   try {
     const res = await apiFetch(`/api/hub/sync?load_older=${loadOlder}`, { method: "POST" });
-    showToast(`Synced ${res.synced_sources} source(s): ${res.new_items_indexed} new item(s)`);
-    await loadHubLibrary();
+    showToast(t("nav.synced", { sources: t("nav.syncedSources", { count: res.synced_sources }), count: res.new_items_indexed }));
+    await loadHubLibrary({ show: state.currentView === "hub" });
   } catch (err) {
     showToast(err.message);
   } finally {
@@ -2035,14 +2426,11 @@ async function runSync(loadOlder = false, btn = el("syncBtn")) {
 
 el("syncBtn").addEventListener("click", () => runSync(false, el("syncBtn")));
 el("scanOlderBtn").addEventListener("click", () => runSync(true, el("scanOlderBtn")));
-el("settingsScanOlderBtn").addEventListener("click", async () => {
-  closeSheet("settingsModal");
-  await runSync(true, el("syncBtn"));
-});
+el("settingsScanOlderBtn").addEventListener("click", () => runSync(true, el("settingsScanOlderBtn")));
 
 // Navbar filters & search
 el("logoHome").addEventListener("click", () => {
-  if (state.auth?.state !== "authorized") return;
+  if (!canUseLibrary()) return;
   state.navMode = "home";
   state.filterChatId = "";
   state.searchQuery = "";
@@ -2051,7 +2439,8 @@ el("logoHome").addEventListener("click", () => {
   for (const b of el("hubNavLinks").querySelectorAll(".nav-link")) {
     b.classList.toggle("active", b.dataset.nav === "home");
   }
-  loadHubLibrary();
+  if (parseRoute().view === "settings") location.hash = "#/";
+  else loadHubLibrary();
 });
 
 el("hubNavLinks").addEventListener("click", (e) => {
@@ -2158,7 +2547,7 @@ function updateFullscreenLabel() {
       document.webkitFullscreenElement ||
       wrap.classList.contains("app-fullscreen")
   );
-  setLabel(el("fullscreenBtn"), active ? "exit-fullscreen" : "fullscreen", active ? "Exit Full Screen" : "Full Screen");
+  setLabel(el("fullscreenBtn"), active ? "exit-fullscreen" : "fullscreen", t(active ? "player.exitFullScreen" : "player.fullScreen"));
 }
 
 document.addEventListener("fullscreenchange", updateFullscreenLabel);
@@ -2166,69 +2555,105 @@ document.addEventListener("webkitfullscreenchange", updateFullscreenLabel);
 
 el("closeDetailBtn").addEventListener("click", closeDetailModal);
 sheetCloseHandlers.detailModal = closeDetailModal;
-enableSheetDrag("settingsModal");
 enableSheetDrag("botSearchModal");
+enableSheetDrag("languageSheet");
 el("detailModal").addEventListener("click", (e) => {
   if (e.target === el("detailModal")) closeDetailModal();
 });
-el("settingsModal").addEventListener("click", (e) => {
-  if (e.target === el("settingsModal")) closeSheet("settingsModal");
-});
 
-/* ---------- Telegram Bot Search & Auto-Save ---------- */
+/* ---------- Find Movie: search a Telegram bot and save what it sends ---------- */
 
-function populateBotSelects(bots, sources, cfg) {
-  const sel = el("botModalPickerSelect");
-  sel.innerHTML = `<option value="">-- Select a Telegram bot --</option>`;
-  for (const b of bots) {
-    const opt = document.createElement("option");
-    const val = b.username ? `@${b.username}` : String(b.id);
-    opt.value = val;
-    opt.textContent = b.username ? `${b.title} (@${b.username})` : `${b.title} (${b.kind})`;
-    sel.appendChild(opt);
-  }
-  if (cfg?.bot_peer) {
-    sel.value = cfg.bot_peer;
-  }
+const BOT_KINDS = { bot: "findSettings.kindBot", group: "picker.kindGroup", supergroup: "picker.kindGroup" };
 
-  el("botModalPeerInput").value = cfg?.bot_peer || "";
-
-  const targetSel = el("botModalTargetSelect");
-  targetSel.innerHTML = "";
-  if (!sources.length) {
-    const emptyOpt = document.createElement("option");
-    emptyOpt.value = "";
-    emptyOpt.textContent = "No channels configured yet";
-    targetSel.appendChild(emptyOpt);
-  } else {
-    for (const s of sources) {
-      const opt = document.createElement("option");
-      opt.value = String(s.chat_id);
-      opt.textContent = s.title;
-      targetSel.appendChild(opt);
-    }
-    if (cfg?.target_chat_id) {
-      targetSel.value = String(cfg.target_chat_id);
-    }
-  }
-}
-
-async function loadBotSetupUI(forceRefreshBots = false) {
+async function loadBotSetup(refreshBots = false) {
   const [bots, cfg] = await Promise.all([
-    !state.botList || forceRefreshBots ? apiFetch("/api/hub/bots") : Promise.resolve(state.botList),
+    !state.botList || refreshBots ? apiFetch("/api/hub/bots") : Promise.resolve(state.botList),
     apiFetch("/api/hub/bot-config"),
   ]);
   state.botList = bots;
   state.botConfig = cfg;
-  const sources = state.library?.sources || state.hubState?.sources || [];
-  populateBotSelects(bots, sources, cfg);
 }
 
-el("botModalPickerSelect").addEventListener("change", () => {
-  if (el("botModalPickerSelect").value) {
-    el("botModalPeerInput").value = el("botModalPickerSelect").value;
+function librarySources() {
+  return state.library?.sources || state.hubState?.sources || [];
+}
+
+// The Find Movie part of Settings: which bot to search, and where to save movies.
+function populateFindSettings() {
+  const bots = state.botList || [];
+  const cfg = state.botConfig || {};
+  const sel = el("settingsBotSelect");
+  sel.innerHTML = "";
+  sel.add(new Option(t("findSettings.chooseBot"), ""));
+  for (const b of bots) {
+    const val = b.username ? `@${b.username}` : String(b.id);
+    const label = b.username ? `${b.title} (@${b.username})` : `${b.title} (${t(BOT_KINDS[b.kind] || "picker.kindChat")})`;
+    sel.add(new Option(label, val));
+  }
+  sel.value = cfg.bot_peer && bots.some((b) => (b.username ? `@${b.username}` : String(b.id)) === cfg.bot_peer) ? cfg.bot_peer : "";
+  el("settingsBotPeerInput").value = cfg.bot_peer || "";
+
+  const targetSel = el("settingsBotTargetSelect");
+  targetSel.innerHTML = "";
+  const sources = librarySources();
+  if (!sources.length) {
+    targetSel.add(new Option(t("findSettings.noChannels"), ""));
+  } else {
+    for (const s of sources) targetSel.add(new Option(s.title, String(s.chat_id)));
+    if (cfg.target_chat_id) targetSel.value = String(cfg.target_chat_id);
+  }
+}
+
+async function loadFindSettingsPane() {
+  setAlert("findSettingsAlert", "");
+  const sel = el("settingsBotSelect");
+  sel.innerHTML = "";
+  sel.add(new Option(t("common.loading"), ""));
+  try {
+    await loadBotSetup(true);
+    populateFindSettings();
+  } catch (err) {
+    setAlert("findSettingsAlert", errorText(err));
+  }
+}
+
+el("settingsBotSelect").addEventListener("change", () => {
+  if (el("settingsBotSelect").value) el("settingsBotPeerInput").value = el("settingsBotSelect").value;
+});
+
+el("findSettingsForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  setAlert("findSettingsAlert", "");
+  const btn = el("saveFindSettingsBtn");
+  const botPeer = el("settingsBotPeerInput").value.trim() || null;
+  const rawTarget = el("settingsBotTargetSelect").value;
+  setButtonLoading(btn, true, t("common.saving"));
+  try {
+    state.botConfig = await apiFetch("/api/hub/bot-config", {
+      method: "PUT",
+      body: JSON.stringify({ bot_peer: botPeer, target_chat_id: rawTarget ? Number(rawTarget) : null }),
+    });
+    populateFindSettings();
+    showToast(t("findSettings.saved"));
+  } catch (err) {
+    setAlert("findSettingsAlert", errorText(err));
+  } finally {
+    setButtonLoading(btn, false);
   }
 });
+
+// The Find Movie window shows which bot it searches; choosing one happens in Settings.
+function renderBotSummary() {
+  const cfg = state.botConfig || {};
+  const hasBot = Boolean(cfg.bot_peer);
+  el("botSetupNeeded").classList.toggle("hidden", hasBot);
+  el("botSetupSummary").classList.toggle("hidden", !hasBot);
+  el("botSearchForm").classList.toggle("hidden", !hasBot);
+  if (!hasBot) return;
+  const bot = cfg.bot_title || cfg.bot_peer;
+  const channel = cfg.target_chat_title || librarySources().find((s) => s.chat_id === cfg.target_chat_id)?.title;
+  el("botSummaryText").textContent = channel ? t("find.summary", { bot, channel }) : t("find.summaryNoChannel", { bot });
+}
 
 function renderBotActionResult(res) {
   const area = el("botResultsArea");
@@ -2241,14 +2666,15 @@ function renderBotActionResult(res) {
   savedList.innerHTML = "";
   savedList.classList.add("hidden");
 
-  if (res.callback_notice) {
-    showToast(res.callback_notice);
+  const notice = serverText(res.callback_notice_code, res.callback_notice);
+  if (notice && res.status !== "timeout") {
+    showToast(notice);
   }
 
   if (res.status === "saved" && Array.isArray(res.saved_items) && res.saved_items.length > 0) {
     replyBox.classList.add("hidden");
     savedList.classList.remove("hidden");
-    const targetLabel = res.target_chat_title || "your channel";
+    const targetLabel = res.target_chat_title || t("find.yourChannel");
 
     for (const item of res.saved_items) {
       const card = document.createElement("div");
@@ -2258,13 +2684,13 @@ function renderBotActionResult(res) {
       titleEl.textContent = item.clean_title || item.file_name;
       const metaEl = document.createElement("div");
       metaEl.className = "muted small";
-      metaEl.textContent = `Saved to ${targetLabel} • ${formatBytes(item.file_size)}`;
+      metaEl.textContent = t("find.savedTo", { channel: targetLabel, size: formatBytes(item.file_size) });
       info.append(titleEl, metaEl);
 
       const playNowBtn = document.createElement("button");
       playNowBtn.type = "button";
       playNowBtn.className = "btn btn-primary btn-sm";
-      setLabel(playNowBtn, "play", "Play Now");
+      setLabel(playNowBtn, "play", t("find.playNow"));
       playNowBtn.onclick = () => {
         closeSheet("botSearchModal");
         openDetailModal(item, true, false);
@@ -2273,7 +2699,7 @@ function renderBotActionResult(res) {
       card.append(info, playNowBtn);
       savedList.appendChild(card);
     }
-    showToast(`Added ${res.saved_items.length} movie(s) to ${targetLabel}!`);
+    showToast(t("find.added", { count: res.saved_items.length, channel: targetLabel }));
     loadHubLibrary().catch(() => {});
     return;
   }
@@ -2300,10 +2726,8 @@ function renderBotActionResult(res) {
       optBtn.textContent = opt.text;
       optBtn.onclick = async () => {
         setAlert("botSearchAlert", "");
-        setButtonLoading(optBtn, true, "Waiting for bot…");
+        setButtonLoading(optBtn, true, t("find.waitingForBot"));
         try {
-          const rawTarget = el("botModalTargetSelect").value;
-          const targetId = rawTarget ? Number(rawTarget) : null;
           const nextRes = await apiFetch("/api/hub/bot-click", {
             method: "POST",
             body: JSON.stringify({
@@ -2314,12 +2738,12 @@ function renderBotActionResult(res) {
               kind: opt.kind,
               url: opt.url,
               command: opt.command,
-              target_chat_id: targetId,
+              target_chat_id: state.botConfig?.target_chat_id ?? null,
             }),
           });
           renderBotActionResult(nextRes);
         } catch (err) {
-          setAlert("botSearchAlert", err.message);
+          setAlert("botSearchAlert", errorText(err));
         } finally {
           setButtonLoading(optBtn, false);
         }
@@ -2330,24 +2754,28 @@ function renderBotActionResult(res) {
   }
 
   replyBox.classList.add("hidden");
-  setAlert("botSearchAlert", res.callback_notice || "Bot did not reply in time. Please try again.");
+  setAlert("botSearchAlert", () => serverText(res.callback_notice_code, res.callback_notice) || t("errors.bot_no_reply"));
 }
 
 el("botSearchOpenBtn").addEventListener("click", async () => {
   setAlert("botSearchAlert", "");
   el("botResultsArea").classList.add("hidden");
+  renderBotSummary();
   openSheet("botSearchModal");
   try {
-    await loadBotSetupUI();
+    state.botConfig = await apiFetch("/api/hub/bot-config");
   } catch (err) {
-    setAlert("botSearchAlert", err.message);
+    setAlert("botSearchAlert", errorText(err));
   }
-  el("botQueryInput").focus();
+  renderBotSummary();
+  if (state.botConfig?.bot_peer) el("botQueryInput").focus();
 });
 
 el("closeBotSearchBtn").addEventListener("click", () => closeSheet("botSearchModal"));
 el("botSearchModal").addEventListener("click", (e) => {
   if (e.target === el("botSearchModal")) closeSheet("botSearchModal");
+  // "Change" and "Choose a Bot" go to Settings: close this window first.
+  if (e.target.closest('a[href^="#/settings"]')) closeSheet("botSearchModal");
 });
 
 el("botSearchForm").addEventListener("submit", async (e) => {
@@ -2355,35 +2783,28 @@ el("botSearchForm").addEventListener("submit", async (e) => {
   setAlert("botSearchAlert", "");
   const btn = el("botSearchSubmitBtn");
   const query = el("botQueryInput").value.trim();
-  const botPeer = el("botModalPeerInput").value.trim() || null;
-  const rawTarget = el("botModalTargetSelect").value;
-  const targetId = rawTarget ? Number(rawTarget) : null;
   if (!query) return;
 
-  setButtonLoading(btn, true, "Searching bot…");
+  setButtonLoading(btn, true, t("find.searching"));
   try {
-    // Persist latest bot/target choice automatically for next time
-    if (botPeer || targetId) {
-      const savedCfg = await apiFetch("/api/hub/bot-config", {
-        method: "PUT",
-        body: JSON.stringify({ bot_peer: botPeer, target_chat_id: targetId }),
-      });
-      state.botConfig = savedCfg;
-    }
     const res = await apiFetch("/api/hub/bot-search", {
       method: "POST",
-      body: JSON.stringify({ query, bot_peer: botPeer, target_chat_id: targetId }),
+      body: JSON.stringify({
+        query,
+        bot_peer: state.botConfig?.bot_peer || null,
+        target_chat_id: state.botConfig?.target_chat_id ?? null,
+      }),
     });
     renderBotActionResult(res);
   } catch (err) {
-    setAlert("botSearchAlert", err.message);
+    setAlert("botSearchAlert", errorText(err));
   } finally {
     setButtonLoading(btn, false);
   }
 });
 
-el("videoPlayer").addEventListener("waiting", () => setPlayerLoading(true, "Buffering…"));
-el("videoPlayer").addEventListener("seeking", () => setPlayerLoading(true, "Seeking…"));
+el("videoPlayer").addEventListener("waiting", () => setPlayerLoading(true, t("player.bufferingShort")));
+el("videoPlayer").addEventListener("seeking", () => setPlayerLoading(true, t("player.seeking")));
 el("videoPlayer").addEventListener("playing", () => {
   setPlayerLoading(false);
   applySubtitleSelection();
@@ -2425,10 +2846,10 @@ el("audioTrackSelect").addEventListener("change", () => {
   const tokenParam = new URL(fullStreamUrl(item.stream_url)).search;
   const qAmp = tokenParam ? tokenParam.replace("?", "&") : "";
   const url = fullStreamUrl(`/api/hls/${item.chat_id}/${item.message_id}/master.m3u8?audio=${audioIdx}${qAmp}`);
-  el("hlsStatusText").textContent = "Switching audio track…";
+  el("hlsStatusText").textContent = t("player.switchingAudio");
   attachHlsStream(url, resumePos);
   applySubtitleSelection({ resetCues: true });
-  el("hlsStatusText").textContent = "FFmpeg HLS active";
+  el("hlsStatusText").textContent = t("player.converterOn");
 });
 
 el("subtitleTrackSelect").addEventListener("change", () => {
@@ -2444,15 +2865,17 @@ el("videoPlayer").addEventListener("error", () => {
   if (!state.activeItem) return;
   if (!state.hlsPlayingItem && !state.hlsTriedFallback) {
     state.hlsTriedFallback = true;
-    showToast("Switching to FFmpeg HLS mode for audio/codec support…");
+    showToast(t("player.switchingToConverter"));
     startHlsPlayback(state.activeItem, 0);
     return;
   }
   const warning = el("playerWarning");
-  warning.textContent = "Browser could not decode this video. Click 'Open in VLC' or copy the HTTP Stream URL for MX Player.";
+  warning.textContent = t("player.cantDecode");
   warning.classList.remove("hidden");
 });
 
-bootstrap().catch((err) => {
-  showToast(`Startup error: ${err.message}`);
-});
+I18n.init()
+  .then(() => bootstrap())
+  .catch((err) => {
+    showToast(t("errors.startup", { error: err.message }));
+  });

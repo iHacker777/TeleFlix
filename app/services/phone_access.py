@@ -193,6 +193,14 @@ def describe_device(user_agent: str | None) -> str:
 _GENERIC_DEVICES = {"VLC", "Device"}
 
 
+# Why "Allow my phone" didn't start, in English; the page translates the code.
+FIX_REFUSALS = {
+    "windows_only": "This fix is only for Windows.",
+    "home_network_only": "Phones can only connect on your home network.",
+    "already_working": "Already working on it.",
+}
+
+
 @dataclass
 class _Visit:
     device: str
@@ -613,7 +621,7 @@ class AllowPhonesTask:
 
     def __init__(self, on_finished: Callable[[], None] | None = None) -> None:
         self._lock = threading.Lock()
-        self._state: dict[str, Any] = {"phase": _FIX_IDLE, "message": ""}
+        self._state: dict[str, Any] = {"phase": _FIX_IDLE, "message": "", "message_code": None}
         self._on_finished = on_finished
         self.finished_at = float("-inf")  # time.monotonic() when the last fix ended
 
@@ -621,16 +629,17 @@ class AllowPhonesTask:
         with self._lock:
             return dict(self._state)
 
-    def _set(self, phase: str, message: str = "") -> None:
+    def _set(self, phase: str, message: str = "", code: str | None = None) -> None:
+        """``code`` names ``message`` in the page's language files."""
         with self._lock:
-            self._state = {"phase": phase, "message": message}
+            self._state = {"phase": phase, "message": message, "message_code": code if message else None}
 
     def start(self, program: str, port: int, make_private_interface: int | None) -> bool:
         """Start the fix. Returns False if it's already running."""
         with self._lock:
             if self._state["phase"] == "waiting_for_permission" or self._state["phase"] == "working":
                 return False
-            self._state = {"phase": "waiting_for_permission", "message": ""}
+            self._state = {"phase": "waiting_for_permission", "message": "", "message_code": None}
         threading.Thread(
             target=self._run,
             args=(program, port, make_private_interface),
@@ -684,14 +693,14 @@ class AllowPhonesTask:
                 except OSError:
                     pass
                 logger.warning("The phone access fix failed (exit code %s): %s", exit_code, detail)
-                self._set("failed", "Windows couldn't change the setting. Please try again.")
+                self._set("failed", "Windows couldn't change the setting. Please try again.", code="fix_failed")
         except win_shell.ElevationCancelled:
-            self._set("cancelled", "Nothing was changed, because Windows' question was answered No.")
+            self._set("cancelled", "Nothing was changed, because Windows' question was answered No.", code="fix_declined")
         except TimeoutError:
-            self._set("failed", "That took too long. Please try again.")
+            self._set("failed", "That took too long. Please try again.", code="fix_timeout")
         except Exception:  # noqa: BLE001 - report every failure to the person, log the details
             logger.exception("The phone access fix failed")
-            self._set("failed", "Something went wrong. Please try again.")
+            self._set("failed", "Something went wrong. Please try again.", code="fix_error")
         finally:
             shutil.rmtree(folder, ignore_errors=True)
             self.finished_at = time.monotonic()
@@ -861,20 +870,20 @@ class PhoneAccess:
         }
 
     def start_fix(self, port: int, *, home_network_confirmed: bool, tailscale_only: bool = False) -> tuple[bool, str]:
-        """Start "Allow my phone". Returns (started, reason when not).
+        """Start "Allow my phone". Returns (started, the code in FIX_REFUSALS when not).
 
         tailscale_only adds the firewall rule without touching the Wi-Fi's network type:
         Tailscale's own network is always Private, so the rule covers it on any Wi-Fi.
         """
         if not self.on_windows:
-            return False, "This fix is only for Windows."
+            return False, "windows_only"
         diagnostics, _ = self.network_check.get()
         adapter = choose_lan_adapter(parse_adapters(diagnostics))
         make_private: int | None = None
         if adapter is not None and adapter.category == "Public" and not tailscale_only:
             if not home_network_confirmed:
-                return False, "Phones can only connect on your home network."
+                return False, "home_network_only"
             make_private = adapter.index
         if not self.fix.start(self.program, port, make_private):
-            return False, "Already working on it."
+            return False, "already_working"
         return True, ""

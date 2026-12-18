@@ -11,14 +11,15 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings
-from app.routers import auth, chats, health, hls, hub, mobile, stream
+from app.errors import AppError, error_body
+from app.routers import auth, chats, health, hls, hub, mobile, preferences, stream
 from app.services.bot_search import BotSearchService
 from app.services.cache import MediaMetadataCache, ThumbnailCache
 from app.services.crypto_accel import PURE_PYTHON, install_openssl_ige
 from app.services.hls_manager import HlsManager
 from app.services.hub_store import HubStore
 from app.services.hub_sync import HubSyncService
-from app.services.media_library import MediaLibraryService, MediaNotFoundError
+from app.services.media_library import MediaLibraryService
 from app.services.phone_access import PhoneAccess
 from app.services.preview_extractor import PreviewExtractor
 from app.services.streamer import TelegramVideoStreamer
@@ -138,11 +139,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(TelegramAuthError)
     async def telegram_auth_error_handler(_: Request, exc: TelegramAuthError) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content={"detail": exc.message, "code": exc.code})
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=error_body(exc.message, code=exc.code, reason=exc.reason, params=exc.params),
+        )
 
-    @app.exception_handler(MediaNotFoundError)
-    async def media_not_found_handler(_: Request, exc: MediaNotFoundError) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
+    @app.exception_handler(AppError)
+    async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
+        # Also handles MediaNotFoundError, which is an AppError.
+        return JSONResponse(status_code=exc.status_code, content=error_body(exc.message, code=exc.code, params=exc.params))
 
     app.include_router(health.router)
     app.include_router(auth.router)
@@ -151,6 +156,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(hls.router)
     app.include_router(stream.router)
     app.include_router(mobile.router)
+    app.include_router(preferences.router)
 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
