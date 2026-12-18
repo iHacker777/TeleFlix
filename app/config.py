@@ -60,7 +60,12 @@ class Settings(BaseSettings):
     # Optional TMDB API key for movie/TV poster & metadata enrichment
     tmdb_api_key: str | None = Field(default=None, alias="TMDB_API_KEY")
 
-    @field_validator("tg_api_id", "tg_api_hash", "tg_phone", "stream_token", "tmdb_api_key", mode="before")
+    # Optional OMDb API key for IMDb and Rotten Tomatoes ratings (needs the TMDB key to identify titles)
+    omdb_api_key: str | None = Field(default=None, alias="OMDB_API_KEY")
+
+    @field_validator(
+        "tg_api_id", "tg_api_hash", "tg_phone", "stream_token", "tmdb_api_key", "omdb_api_key", mode="before"
+    )
     @classmethod
     def _empty_str_to_none(cls, value: Any) -> Any:
         if isinstance(value, str) and value.strip() == "":

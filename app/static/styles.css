@@ -1520,6 +1520,44 @@ select.input {
   color: #000000;
 }
 
+/* Ratings on the banner and in a movie's details: the site's logo, then the score. */
+.rating-badge {
+  gap: 6px;
+  padding: 0 8px 0 6px;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  transition: background-color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out);
+}
+
+.rating-badge.rating-imdb .rating-logo {
+  width: 26px;
+  height: 13px;
+}
+
+.rating-badge.rating-rt .rating-logo {
+  width: 15px;
+  height: 15px;
+}
+
+.rating-badge.rating-tmdb .rating-logo {
+  width: 28px;
+  height: 12px;
+}
+
+.rating-badge.is-low .rating-value {
+  color: #ff6961;
+}
+
+@media (hover: hover) {
+  a.rating-badge:hover {
+    background: rgba(255, 255, 255, 0.3);
+  }
+}
+
+a.rating-badge:active {
+  transform: scale(calc(1 - 0.05 * var(--m)));
+}
+
 .hub-rows {
   display: flex;
   flex-direction: column;
@@ -1663,7 +1701,17 @@ select.input {
 }
 
 .card-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  /* Room for two ratings on every card, so titles line up whether a card has 0, 1 or 2. */
+  min-height: 59px;
   padding: 10px 4px 0;
+}
+
+.card-text {
+  flex: 1;
+  min-width: 0;
 }
 
 .card-title {
@@ -1684,6 +1732,82 @@ select.input {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Ratings: one site per line at the right of the title, its logo then its score. */
+.card-ratings {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-right: -4px;
+}
+
+.card-rating {
+  display: grid;
+  grid-template-columns: 33px auto;
+  align-items: center;
+  column-gap: 6px;
+  min-height: 24px;
+  padding: 0 6px 0 2px;
+  border-radius: 7px;
+  color: var(--label);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  transition: background-color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out);
+}
+
+.card-rating .rating-logo {
+  justify-self: center;
+}
+
+.rating-logo {
+  display: block;
+  flex: none;
+}
+
+.rating-imdb .rating-logo {
+  width: 28px;
+  height: 14px;
+}
+
+.rating-rt .rating-logo {
+  width: 17px;
+  height: 17px;
+}
+
+.rating-tmdb .rating-logo {
+  width: 33px;
+  height: 14px;
+}
+
+.card-rating.is-low .rating-value {
+  color: var(--red);
+}
+
+@media (hover: hover) {
+  a.card-rating:hover {
+    background: var(--fill-2);
+  }
+}
+
+a.card-rating:active {
+  background: var(--fill);
+  transform: scale(calc(1 - 0.04 * var(--m)));
+}
+
+a.card-rating:focus-visible,
+a.rating-badge:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Pressing a rating presses the rating, not the whole card. */
+.movie-card:has(.card-rating:active) {
+  transform: none;
 }
 
 .hub-grid-section {
@@ -1911,6 +2035,39 @@ select.input {
 
 .tmdb-row .field {
   flex: 1;
+}
+
+.key-row {
+  margin-top: 18px;
+}
+
+#omdbKeyError {
+  display: block;
+  margin-top: 6px;
+}
+
+#omdbKeyError.hidden {
+  display: none;
+}
+
+.credits {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--separator);
+}
+
+.credits .hint {
+  margin-top: 0;
+}
+
+.credits-logo {
+  flex: none;
+  width: 47px;
+  height: 20px;
+  margin-top: 2px;
 }
 
 .search-row {

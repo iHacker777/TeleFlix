@@ -85,6 +85,11 @@ class HubStore:
                     tmdb_checked INTEGER NOT NULL DEFAULT 0,
                     selected_audio_idx INTEGER NOT NULL DEFAULT 0,
                     selected_subtitle_idx INTEGER,
+                    imdb_id TEXT,
+                    imdb_rating REAL,
+                    rt_score INTEGER,
+                    rt_url TEXT,
+                    ratings_checked_at TEXT,
                     PRIMARY KEY (chat_id, message_id)
                 );
 
@@ -109,6 +114,11 @@ class HubStore:
                 "tmdb_checked": "INTEGER NOT NULL DEFAULT 0",
                 "selected_audio_idx": "INTEGER NOT NULL DEFAULT 0",
                 "selected_subtitle_idx": "INTEGER",
+                "imdb_id": "TEXT",
+                "imdb_rating": "REAL",
+                "rt_score": "INTEGER",
+                "rt_url": "TEXT",
+                "ratings_checked_at": "TEXT",
             }
             for col_name, col_def in migrations.items():
                 if col_name not in existing_cols:
@@ -318,30 +328,61 @@ class HubStore:
         tmdb_genres: list[str],
     ) -> None:
         with self._connect() as conn:
+            # IMDb and Rotten Tomatoes ratings belong to the matched title: forget them if the match changes.
+            # (SQLite evaluates every SET expression against the row as it was before this UPDATE.)
             conn.execute(
                 """
                 UPDATE hub_media
-                SET tmdb_id = ?,
-                    tmdb_media_type = ?,
-                    tmdb_poster_url = ?,
-                    tmdb_backdrop_url = ?,
-                    tmdb_overview = ?,
-                    tmdb_rating = ?,
-                    tmdb_genres_json = ?,
+                SET imdb_id = CASE WHEN tmdb_id IS :tmdb_id AND tmdb_media_type IS :media_type THEN imdb_id END,
+                    imdb_rating = CASE WHEN tmdb_id IS :tmdb_id AND tmdb_media_type IS :media_type THEN imdb_rating END,
+                    rt_score = CASE WHEN tmdb_id IS :tmdb_id AND tmdb_media_type IS :media_type THEN rt_score END,
+                    rt_url = CASE WHEN tmdb_id IS :tmdb_id AND tmdb_media_type IS :media_type THEN rt_url END,
+                    ratings_checked_at = CASE WHEN tmdb_id IS :tmdb_id AND tmdb_media_type IS :media_type
+                        THEN ratings_checked_at END,
+                    tmdb_id = :tmdb_id,
+                    tmdb_media_type = :media_type,
+                    tmdb_poster_url = :poster_url,
+                    tmdb_backdrop_url = :backdrop_url,
+                    tmdb_overview = :overview,
+                    tmdb_rating = :rating,
+                    tmdb_genres_json = :genres_json,
                     tmdb_checked = 1
+                WHERE chat_id = :chat_id AND message_id = :message_id
+                """,
+                {
+                    "tmdb_id": tmdb_id,
+                    "media_type": tmdb_media_type,
+                    "poster_url": tmdb_poster_url,
+                    "backdrop_url": tmdb_backdrop_url,
+                    "overview": tmdb_overview,
+                    "rating": tmdb_rating,
+                    "genres_json": json.dumps(tmdb_genres),
+                    "chat_id": chat_id,
+                    "message_id": message_id,
+                },
+            )
+
+    def update_ratings(
+        self,
+        keys: list[tuple[int, int]],
+        *,
+        imdb_id: str | None,
+        imdb_rating: float | None,
+        rt_score: int | None,
+        rt_url: str | None,
+    ) -> None:
+        """Save IMDb and Rotten Tomatoes ratings for every copy of one title, and when they were checked."""
+        if not keys:
+            return
+        now = _utc_now_iso()
+        with self._connect() as conn:
+            conn.executemany(
+                """
+                UPDATE hub_media
+                SET imdb_id = ?, imdb_rating = ?, rt_score = ?, rt_url = ?, ratings_checked_at = ?
                 WHERE chat_id = ? AND message_id = ?
                 """,
-                (
-                    tmdb_id,
-                    tmdb_media_type,
-                    tmdb_poster_url,
-                    tmdb_backdrop_url,
-                    tmdb_overview,
-                    tmdb_rating,
-                    json.dumps(tmdb_genres),
-                    chat_id,
-                    message_id,
-                ),
+                [(imdb_id, imdb_rating, rt_score, rt_url, now, chat_id, message_id) for chat_id, message_id in keys],
             )
 
     def reset_tmdb_checks(self) -> None:

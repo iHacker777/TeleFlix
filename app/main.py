@@ -47,6 +47,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         level=logging.DEBUG if cfg.debug else logging.INFO,
         format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
     )
+    # httpx logs every request URL at INFO, and TMDB and OMDb take their API keys in the URL.
+    # Keep keys out of the server window and logs.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
     crypto_backend = install_openssl_ige(enabled=cfg.use_openssl_ige)
     if crypto_backend == PURE_PYTHON:
@@ -94,9 +98,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await hub_sync.ensure_live_listener()
         if hub_sync.get_effective_tmdb_key():
             await hub_sync.enrich_pending_tmdb()
+        hub_sync.schedule_ratings_refresh()
         try:
             yield
         finally:
+            await hub_sync.stop_ratings_refresh()
             await hls_manager.cleanup_all()
             await session_manager.shutdown()
 

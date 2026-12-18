@@ -811,6 +811,7 @@ async function openSettingsModal() {
       ? "ffmpeg frame extraction active"
       : "ffmpeg not installed (on Windows, run the TeleFlix install command again; on a Mac, run 'brew install ffmpeg')";
     el("previewStatusNote").textContent = `Preview engines: ${tmdbStatus} • Adjacent Telegram posters active • ${ffmpegStatus}`;
+    el("ratingsStatusNote").textContent = ratingsStatusText(hubState);
 
     // Drop any previously saved IDs that no longer exist in accessible Telegram chats
     const accessibleIds = new Set(state.allChats.map((c) => c.id));
@@ -891,6 +892,79 @@ function renderSourceDropdown(sources) {
 
 function bestPreviewImage(item) {
   return item.tmdb_backdrop_url || item.tmdb_poster_url || item.preview_url || null;
+}
+
+/* ---------- Ratings: IMDb, Rotten Tomatoes, TMDB ---------- */
+
+const RATING_SITES = {
+  imdb: { logo: "logo-imdb", site: "IMDb" },
+  rt: { logo: "logo-rt", site: "Rotten Tomatoes" },
+  tmdb: { logo: "logo-tmdb", site: "TMDB" },
+};
+
+// Every rating TeleFlix has for a title. "low" (shown in red) means under 50%.
+function itemRatings(item) {
+  const list = [];
+  if (Number.isFinite(item.imdb_rating) && item.imdb_rating > 0) {
+    const text = item.imdb_rating.toFixed(1);
+    list.push({ source: "imdb", text, low: item.imdb_rating < 5, url: item.imdb_url, label: `IMDb rating ${text} out of 10` });
+  }
+  if (Number.isInteger(item.rt_score)) {
+    list.push({ source: "rt", text: `${item.rt_score}%`, low: item.rt_score < 50, url: item.rt_url, label: `Rotten Tomatoes critics score ${item.rt_score}%` });
+  }
+  if (Number.isFinite(item.tmdb_rating) && item.tmdb_rating > 0) {
+    const text = item.tmdb_rating.toFixed(1);
+    list.push({ source: "tmdb", text, low: item.tmdb_rating < 5, url: item.tmdb_url, label: `TMDB user score ${text} out of 10` });
+  }
+  return list;
+}
+
+// Cards and the banner show two ratings: IMDb and Rotten Tomatoes when both are known,
+// otherwise whichever of them is known plus TMDB's. A movie's details show every rating.
+function displayRatings(item, { all = false } = {}) {
+  const list = itemRatings(item);
+  if (all) return list;
+  const omdb = list.filter((r) => r.source !== "tmdb");
+  return omdb.length >= 2 ? omdb : list.slice(0, 2);
+}
+
+// A rating with its site's logo. It opens the title's page on that site, in the browser.
+function createRatingChip(rating, className) {
+  const site = RATING_SITES[rating.source];
+  const chip = document.createElement(rating.url ? "a" : "span");
+  chip.className = `${className} rating-${rating.source}${rating.low ? " is-low" : ""}`;
+  if (rating.url) {
+    chip.href = rating.url;
+    chip.target = "_blank";
+    chip.rel = "noopener noreferrer";
+    chip.title = `Open on ${site.site}`;
+    chip.setAttribute("aria-label", `${rating.label}. Opens ${site.site}.`);
+    chip.addEventListener("click", (e) => e.stopPropagation()); // open the site, not the movie's details
+  } else {
+    chip.setAttribute("role", "img");
+    chip.setAttribute("aria-label", rating.label);
+  }
+  chip.innerHTML = `<svg class="rating-logo" aria-hidden="true" focusable="false"><use href="#${site.logo}"></use></svg><span class="rating-value" aria-hidden="true"></span>`;
+  chip.querySelector(".rating-value").textContent = rating.text;
+  return chip;
+}
+
+function ratingsStatusText(s) {
+  if (!s.omdb_configured) {
+    return s.tmdb_configured
+      ? "Ratings: TMDB only. Add an OMDb key to show IMDb and Rotten Tomatoes ratings too."
+      : "Ratings: off. Add the TMDB key, then an OMDb key, to show ratings.";
+  }
+  switch (s.ratings_status) {
+    case "needs_tmdb":
+      return "Ratings: add the TMDB key above too. TeleFlix needs it to find each movie on IMDb.";
+    case "invalid_key":
+      return "Ratings: OMDb isn't accepting your key. Click the activation link in OMDb's email, then apply the key again.";
+    case "limit_reached":
+      return "Ratings: today's free OMDb lookups are used up. TeleFlix will finish adding ratings by itself later.";
+    default:
+      return "Ratings: IMDb and Rotten Tomatoes are on.";
+  }
 }
 
 function selectHero(item) {
@@ -975,8 +1049,18 @@ function createMovieCard(item) {
   ].filter(Boolean);
   sub.textContent = parts.join(" • ");
 
-  info.appendChild(title);
-  info.appendChild(sub);
+  const text = document.createElement("div");
+  text.className = "card-text";
+  text.append(title, sub);
+  info.appendChild(text);
+
+  const ratings = displayRatings(item);
+  if (ratings.length) {
+    const box = document.createElement("div");
+    box.className = "card-ratings";
+    for (const rating of ratings) box.appendChild(createRatingChip(rating, "card-rating"));
+    info.appendChild(box);
+  }
   card.appendChild(poster);
   card.appendChild(info);
   return card;
@@ -1010,12 +1094,16 @@ function renderHero(hero) {
   const badgeList = [
     hero.quality ? { text: formatQuality(hero.quality), cls: "quality" } : null,
     hero.release_year ? { text: String(hero.release_year), cls: "" } : null,
-    hero.tmdb_rating ? { text: `★ ${hero.tmdb_rating}`, cls: "" } : null,
+    ...displayRatings(hero).map((rating) => ({ rating })),
     { text: hero.chat_name, cls: "" },
     !hero.browser_playable ? { text: "VLC Recommended", cls: "vlc" } : null,
   ].filter(Boolean);
 
   for (const b of badgeList) {
+    if (b.rating) {
+      badges.appendChild(createRatingChip(b.rating, "tag-badge rating-badge"));
+      continue;
+    }
     const span = document.createElement("span");
     span.className = `tag-badge ${b.cls}`;
     span.textContent = b.text;
@@ -1219,11 +1307,8 @@ function openDetailModal(item, autoPlay = false, startOver = false) {
     b.textContent = String(item.release_year);
     badges.appendChild(b);
   }
-  if (item.tmdb_rating) {
-    const b = document.createElement("span");
-    b.className = "tag-badge";
-    b.textContent = `★ ${item.tmdb_rating}`;
-    badges.appendChild(b);
+  for (const rating of displayRatings(item, { all: true })) {
+    badges.appendChild(createRatingChip(rating, "tag-badge rating-badge"));
   }
   const srcBadge = document.createElement("span");
   srcBadge.className = "tag-badge";
@@ -1871,10 +1956,46 @@ el("saveTmdbBtn").addEventListener("click", async () => {
     });
     state.hubState = res;
     el("tmdbKeyInput").value = "";
+    el("ratingsStatusNote").textContent = ratingsStatusText(res);
     showToast(res.tmdb_configured ? "TMDB enrichment complete!" : "TMDB key cleared.");
     await loadHubLibrary();
   } catch (err) {
     setAlert("settingsAlert", err.message);
+  } finally {
+    setButtonLoading(btn, false);
+  }
+});
+
+el("omdbKeyInput").addEventListener("input", () => setFieldError("omdbKeyError", "omdbKeyInput", ""));
+
+el("saveOmdbBtn").addEventListener("click", async () => {
+  const btn = el("saveOmdbBtn");
+  const input = el("omdbKeyInput");
+  const key = input.value.trim();
+  setFieldError("omdbKeyError", "omdbKeyInput", "");
+  if (!key && !state.hubState?.omdb_configured) {
+    setFieldError("omdbKeyError", "omdbKeyInput", "Paste your OMDb key first.");
+    input.focus();
+    return;
+  }
+  setButtonLoading(btn, true, key ? "Checking…" : "Removing…");
+  try {
+    const res = await apiFetch("/api/hub/settings", {
+      method: "PUT",
+      body: JSON.stringify({ omdb_api_key: key || null }),
+    });
+    state.hubState = res;
+    input.value = "";
+    el("ratingsStatusNote").textContent = ratingsStatusText(res);
+    showToast(res.omdb_configured ? "Ratings are on. IMDb and Rotten Tomatoes scores will appear on your movies." : "OMDb key removed.");
+    await loadHubLibrary();
+  } catch (err) {
+    if (err.status === 400) {
+      setFieldError("omdbKeyError", "omdbKeyInput", err.message);
+      input.focus();
+    } else {
+      setAlert("settingsAlert", err.message);
+    }
   } finally {
     setButtonLoading(btn, false);
   }

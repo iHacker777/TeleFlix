@@ -12,6 +12,7 @@ _TMDB_API_BASE = "https://api.themoviedb.org/3"
 _TMDB_IMG_POSTER = "https://image.tmdb.org/t/p/w500"
 _TMDB_IMG_BACKDROP = "https://image.tmdb.org/t/p/w1280"
 _SERIES_RE = re.compile(r"\bS\d{1,2}E\d{1,2}\b", re.IGNORECASE)
+_IMDB_ID_RE = re.compile(r"^tt\d{7,10}$")
 
 TMDB_GENRE_MAP: dict[int, str] = {
     28: "Action",
@@ -42,6 +43,10 @@ TMDB_GENRE_MAP: dict[int, str] = {
     10767: "Talk",
     10768: "War & Politics",
 }
+
+
+class TmdbUnavailableError(Exception):
+    """TMDB couldn't be reached or is busy. Worth trying again later."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,3 +144,32 @@ class TmdbClient:
             rating=round(float(vote), 1) if vote else None,
             genres=genres,
         )
+
+    async def imdb_id(self, api_key: str, tmdb_id: int, media_type: str) -> str | None:
+        """Return the IMDb title ID (like tt1375666) TMDB links to this movie or series, if any.
+
+        Raises TmdbUnavailableError when TMDB can't be reached, so the caller can try again later.
+        """
+        if not api_key:
+            return None
+        endpoint = "tv" if media_type == "tv" else "movie"
+        headers, auth_params = self._build_auth(api_key)
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                resp = await client.get(
+                    f"{_TMDB_API_BASE}/{endpoint}/{int(tmdb_id)}/external_ids",
+                    params=auth_params,
+                    headers=headers,
+                )
+        except httpx.HTTPError as exc:
+            raise TmdbUnavailableError(type(exc).__name__) from None
+        if resp.status_code == 404:
+            return None
+        if resp.status_code != 200:
+            raise TmdbUnavailableError(f"HTTP {resp.status_code}")
+        try:
+            value = resp.json().get("imdb_id")
+        except (ValueError, AttributeError):
+            raise TmdbUnavailableError("unexpected reply") from None
+        value = str(value or "").strip()
+        return value if _IMDB_ID_RE.match(value) else None

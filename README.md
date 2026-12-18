@@ -24,6 +24,7 @@ Built with Python 3.12+, Telethon, FastAPI, Uvicorn, FFmpeg and Pydantic.
 - **Fast streaming from Telegram.** HTTP range requests (`206 Partial Content`) over Telethon's `iter_download`, with 4 KiB-aligned offsets and automatic `file_reference` refresh. An in-memory header and tail cache, an asynchronous read-ahead buffer and native decryption (`cryptg` where available, otherwise Python's built-in OpenSSL) give fast start-up and seeking in the browser and in VLC.
 - **Built-in player.** Direct playback for `.mp4` and `.mov` files, and on-demand FFmpeg HLS for `.mkv` files with surround audio (EAC3, DD+ 5.1, DTS, AC3). Hardware encoding is detected automatically: Apple VideoToolbox on macOS; NVIDIA NVENC, Intel Quick Sync or AMD AMF on Windows, with a `libx264` fallback. Audio tracks and text subtitles can be switched during playback, and the selected tracks and playback position are saved for each title (Continue Watching).
 - **Posters and artwork.** Posters, backdrops, ratings, descriptions and genre rows from TMDB (optional API key), poster photos posted next to a video in Telegram, Telegram thumbnails, or frames extracted with FFmpeg.
+- **IMDb and Rotten Tomatoes ratings.** With an optional OMDb API key, each card shows its IMDb rating and Rotten Tomatoes score with the sites' logos (scores under 50% in red), and clicking one opens the title's page on that site. When only one of the two is known, the TMDB rating fills the second line; a movie's details show all three. Ratings are saved locally and refreshed every few days for new releases and monthly for older titles.
 - **Phone access.** The **Mobile** window shows a QR code that opens TeleFlix on any iPhone or Android phone on the same Wi-Fi network, with nothing to install on the phone. On Windows, it detects firewall and network settings that block phones and can fix them. Its **Anywhere** tab sets up Tailscale (free) for access away from home. TeleFlix can also be added to the phone's Home Screen.
 - **External players.** Open videos in VLC (macOS, Windows, iOS, Android) or MX Player (Android), copy the stream link, or download an `.m3u` playlist file.
 - **One-time sign-in.** Sign in to Telegram once with your API ID, API hash, phone number, login code and, if enabled, your Two-Step Verification password. The session is stored locally in `data/sessions/`. Sources can be added or removed at any time under **Channels** in the top bar, and the local SQLite library (`data/hub.db`) updates automatically.
@@ -37,6 +38,7 @@ Built with Python 3.12+, Telethon, FastAPI, Uvicorn, FFmpeg and Pydantic.
   - **Windows:** 64-bit Windows 10 or 11. Administrator rights are not required.
 - **Telegram API credentials** (API ID and API hash), free from [my.telegram.org/apps](https://my.telegram.org/apps). TeleFlix explains how to get them the first time it opens.
 - **Optional:** a [TMDB API key](https://www.themoviedb.org/settings/api) for posters, backdrops, ratings and genre rows.
+- **Optional:** an [OMDb API key](https://www.omdbapi.com/apikey.aspx) (free, 1,000 lookups a day) for IMDb and Rotten Tomatoes ratings. It needs the TMDB key too, which tells TeleFlix each title's exact IMDb ID.
 - **Optional:** [VLC media player](https://www.videolan.org/vlc/) for the **Open in VLC** button, which is useful for Blu-ray (PGS) image subtitles and external playback.
 
 ---
@@ -204,6 +206,9 @@ TeleFlix shows these steps on screen the first time it opens and checks each ent
 3. **Enter the code** that Telegram sends to your Telegram app, followed by your Two-Step Verification password if your account has one. The session is saved locally in `data/sessions/`, so this is needed only once.
 4. **Choose your sources:** select the channels, groups, chats or Saved Messages that contain your videos, and click **Build My TeleFlix**.
 5. **Add posters (optional):** click **Channels** in the top bar, paste your TMDB API key (a v3 key or a v4 Read Access Token), and click **Apply Key**. Alternatively, set `TMDB_API_KEY=` in `.env`.
+6. **Add IMDb and Rotten Tomatoes ratings (optional, needs step 5):**
+   1. Get a free key at [omdbapi.com/apikey.aspx](https://www.omdbapi.com/apikey.aspx): choose **FREE**, fill in the form, then click the activation link in the email OMDb sends you.
+   2. In **Channels**, paste the key into **IMDb and Rotten Tomatoes ratings** and click **Apply Key**. TeleFlix checks the key with OMDb before saving it. Alternatively, set `OMDB_API_KEY=` in `.env`.
 
 If my.telegram.org shows "ERROR" or does not send a code, turn off any VPN or proxy, try another browser with ad blockers disabled, and do not use the word "Telegram" in the App title. If it still fails, try again a few hours later; Telegram sometimes limits new app registrations for a while.
 
