@@ -322,6 +322,8 @@ class BotClickRequest(BaseModel):
 class BotSearchActionResponse(BaseModel):
     status: str
     callback_notice: str | None = None
+    # Set when callback_notice is TeleFlix's own message (not the bot's), for the page's translations.
+    callback_notice_code: str | None = None
     message: BotSearchMessage | None = None
     saved_items: list[HubMediaItem] = Field(default_factory=list)
     target_chat_id: int | None = None

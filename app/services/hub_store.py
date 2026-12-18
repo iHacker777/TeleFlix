@@ -9,6 +9,9 @@ from typing import Any
 
 from app.models import ChatType
 
+# Settings that outlive signing out of Telegram: the page's language (see app/routers/preferences.py).
+KEPT_ON_SIGN_OUT = ("ui_language",)
+
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -292,7 +295,9 @@ class HubStore:
                 ON CONFLICT(chat_id, message_id) DO UPDATE SET
                     chat_name = excluded.chat_name,
                     file_name = excluded.file_name,
-                    clean_title = excluded.clean_title,
+                    -- A title TMDB found with the uploader's tag left out stays that way.
+                    clean_title = CASE WHEN hub_media.file_name = excluded.file_name AND hub_media.tmdb_id IS NOT NULL
+                        THEN hub_media.clean_title ELSE excluded.clean_title END,
                     release_year = excluded.release_year,
                     quality = excluded.quality,
                     tags_json = excluded.tags_json,
@@ -383,6 +388,33 @@ class HubStore:
                 WHERE chat_id = ? AND message_id = ?
                 """,
                 [(imdb_id, imdb_rating, rt_score, rt_url, now, chat_id, message_id) for chat_id, message_id in keys],
+            )
+
+    def update_parsed_titles(self, updates: list[dict[str, Any]]) -> None:
+        """Store titles read again from the file names. A changed title is looked up on TMDB again."""
+        if not updates:
+            return
+        with self._connect() as conn:
+            # (SQLite evaluates every SET expression against the row as it was before this UPDATE.)
+            conn.executemany(
+                """
+                UPDATE hub_media
+                SET tmdb_checked = CASE WHEN clean_title = :clean_title AND release_year IS :release_year
+                        THEN tmdb_checked ELSE 0 END,
+                    clean_title = :clean_title,
+                    release_year = :release_year,
+                    quality = :quality,
+                    tags_json = :tags_json
+                WHERE chat_id = :chat_id AND message_id = :message_id
+                """,
+                updates,
+            )
+
+    def set_clean_title(self, chat_id: int, message_id: int, clean_title: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE hub_media SET clean_title = ? WHERE chat_id = ? AND message_id = ?",
+                (clean_title, chat_id, message_id),
             )
 
     def reset_tmdb_checks(self) -> None:
@@ -516,11 +548,9 @@ class HubStore:
             return cur.rowcount > 0
 
     def clear_all(self) -> None:
+        """Forget the library and its settings (on sign-out). The page's language is kept."""
+        placeholders = ", ".join("?" for _ in KEPT_ON_SIGN_OUT)
         with self._connect() as conn:
-            conn.executescript(
-                """
-                DELETE FROM hub_media;
-                DELETE FROM hub_sources;
-                DELETE FROM hub_config;
-                """
-            )
+            conn.execute("DELETE FROM hub_media")
+            conn.execute("DELETE FROM hub_sources")
+            conn.execute(f"DELETE FROM hub_config WHERE key NOT IN ({placeholders})", KEPT_ON_SIGN_OUT)

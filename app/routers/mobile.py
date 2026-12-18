@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from app.errors import AppError
 from app.services import phone_access as pa
 from app.services import tailscale as ts
 
@@ -42,18 +43,18 @@ def opened_on_this_computer(request: Request) -> bool:
 
 async def not_from_other_websites(request: Request) -> None:
     if not _origin_matches(request):
-        raise HTTPException(status_code=403, detail="Not available to other websites.")
+        raise AppError("Not available to other websites.", status_code=403, code="other_website")
 
 
 async def this_computer_to_read(request: Request) -> None:
     if not opened_on_this_computer(request):
-        raise HTTPException(status_code=403, detail=ONLY_ON_THIS_COMPUTER)
+        raise AppError(ONLY_ON_THIS_COMPUTER, status_code=403, code="only_on_this_computer")
 
 
 async def this_computer_to_change(request: Request) -> None:
     # Browsers always send Origin with POST requests, so a missing one isn't a browser page.
     if request.headers.get("origin") is None or not opened_on_this_computer(request):
-        raise HTTPException(status_code=403, detail=ONLY_ON_THIS_COMPUTER)
+        raise AppError(ONLY_ON_THIS_COMPUTER, status_code=403, code="only_on_this_computer")
 
 
 def _port(request: Request) -> int:
@@ -89,7 +90,7 @@ async def allow_phones(request: Request, body: AllowPhonesRequest) -> dict[str, 
         _port(request), home_network_confirmed=body.home_network, tailscale_only=body.tailscale_only
     )
     if not started and access.fix.state()["phase"] not in ("waiting_for_permission", "working"):
-        raise HTTPException(status_code=409, detail=reason)
+        raise AppError(pa.FIX_REFUSALS.get(reason, reason), status_code=409, code=reason)
     return {"fix": access.fix.state()}
 
 
@@ -110,12 +111,12 @@ async def qr_code(request: Request, target: str = Query("lan")) -> Response:
     elif target in _STORE_LINKS:
         text = _STORE_LINKS[target]
     else:
-        raise HTTPException(status_code=404, detail="Unknown QR code.")
+        raise AppError("Unknown QR code.", status_code=404, code="qr_unknown")
     if not text:
-        raise HTTPException(status_code=404, detail="There's no address to show yet.")
+        raise AppError("There's no address to show yet.", status_code=404, code="qr_no_address")
     svg = pa.qr_svg(text)
     if svg is None:
-        raise HTTPException(status_code=503, detail="QR codes aren't available. Type the address instead.")
+        raise AppError("QR codes aren't available. Type the address instead.", status_code=503, code="qr_unavailable")
     return Response(content=svg, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
 
 
@@ -132,7 +133,7 @@ async def tailscale_install(request: Request) -> dict[str, Any]:
     """Download Tailscale's signed installer and install it (Windows asks for permission)."""
     service = _tailscale(request)
     if not service.can_install:
-        raise HTTPException(status_code=400, detail="Download Tailscale from tailscale.com/download.")
+        raise AppError("Download Tailscale from tailscale.com/download.", status_code=400, code="ts_download_manually")
     service.installer.start()
     return {"install": service.installer.state()}
 

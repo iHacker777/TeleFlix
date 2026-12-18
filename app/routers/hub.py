@@ -20,6 +20,7 @@ from app.models import (
     WatchlistRequest,
     WatchProgressRequest,
 )
+from app.services.library_groups import Collection
 from app.services.media_library import MediaNotFoundError
 from app.services.omdb import OmdbError, OmdbKeyError
 
@@ -66,13 +67,18 @@ async def get_hub_library(
     search: str | None = Query(default=None, max_length=120),
     quality: str | None = Query(default=None, max_length=20),
     watchlist_only: bool = Query(default=False),
+    collection: Collection | None = Query(default=None),
 ) -> HubLibraryResponse:
-    """Return Netflix-style TeleFlix rows, hero item, and filtered catalog."""
+    """Return Netflix-style TeleFlix rows, hero item, and filtered catalog.
+
+    collection: one Home row in full ("top_rated", "4k", "1080p" or "720p" for 720p and below).
+    """
     return await request.app.state.hub_sync.get_library(
         chat_id=chat_id,
         search=search,
         quality=quality,
         watchlist_only=watchlist_only,
+        collection=collection,
     )
 
 
@@ -94,6 +100,7 @@ async def update_hub_settings(payload: HubSettingsRequest, request: Request) -> 
                         "OMDb didn't accept that key. Copy it again from OMDb's email, and make sure you "
                         "clicked the activation link in that email.",
                         status_code=400,
+                        code="omdb_key_rejected",
                     ) from None
             except OmdbError:
                 pass  # OMDb can't be reached right now: keep the key and try again later.
@@ -105,6 +112,7 @@ async def update_hub_settings(payload: HubSettingsRequest, request: Request) -> 
         hub_store.set_config("tmdb_api_key", clean_key)
         if clean_key:
             hub_store.reset_tmdb_checks()
+            hub_sync.resume_tmdb_lookups()
 
     await hub_sync.enrich_pending_metadata()
     return await hub_sync.get_state()
@@ -187,7 +195,7 @@ async def save_watch_progress(
         duration_seconds=payload.duration_seconds,
     )
     if not updated:
-        raise MediaNotFoundError("Media item not found in TeleFlix catalog.", status_code=404)
+        raise MediaNotFoundError("Media item not found in TeleFlix catalog.", status_code=404, code="media_not_found")
     return {"ok": True}
 
 
@@ -257,7 +265,7 @@ async def toggle_watchlist(
         in_watchlist=payload.in_watchlist,
     )
     if not updated:
-        raise MediaNotFoundError("Media item not found in TeleFlix catalog.", status_code=404)
+        raise MediaNotFoundError("Media item not found in TeleFlix catalog.", status_code=404, code="media_not_found")
     return {"ok": True, "in_watchlist": payload.in_watchlist}
 
 
@@ -276,7 +284,7 @@ async def save_track_preferences(
         subtitle_idx=payload.subtitle_idx,
     )
     if not updated:
-        raise MediaNotFoundError("Media item not found in TeleFlix catalog.", status_code=404)
+        raise MediaNotFoundError("Media item not found in TeleFlix catalog.", status_code=404, code="media_not_found")
     return {"ok": True}
 
 

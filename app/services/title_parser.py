@@ -12,6 +12,14 @@ _TECH_TAG_RE = re.compile(
 )
 _HASHTAG_RE = re.compile(r"#([A-Za-z0-9_]{2,30})")
 _SERIES_EP_RE = re.compile(r"\b(S\d{1,2}E\d{1,2})\b", re.IGNORECASE)
+# Uploaders put their own name in front of the title: "@WMR_Dont.Breathe.2016…" or
+# "www.Example.com - Movie (2020)…". A handle ends at the first separator.
+_LEADING_HANDLE_RE = re.compile(r"^@[A-Za-z0-9]+[\s._-]+")
+_LEADING_WEBSITE_RE = re.compile(r"^www\.[A-Za-z0-9-]+(?:\.[A-Za-z]{2,6}){1,2}[\s._\-–—|:]+", re.IGNORECASE)
+
+# Raise this when a change here gives different titles for files already in a library:
+# TeleFlix then reads every title again (see HubSyncService.refresh_parsed_titles).
+PARSER_VERSION = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,10 +32,22 @@ class ParsedMediaTitle:
     tags: list[str]
 
 
+def _strip_uploader_prefix(stem: str) -> str:
+    """Drop uploader handles and website names in front of the title, but never the whole name."""
+    for _ in range(3):
+        m = _LEADING_HANDLE_RE.match(stem) or _LEADING_WEBSITE_RE.match(stem)
+        rest = stem[m.end():] if m else ""
+        if not m or not re.search(r"[^\W\d_]", rest):
+            break
+        stem = rest
+    return stem
+
+
 def parse_media_title(file_name: str, caption: str | None = None) -> ParsedMediaTitle:
     """Extract a human-friendly title, year, quality badge, and tags from filename & caption."""
     # Strip extension
     stem = file_name.rsplit(".", 1)[0] if "." in file_name else file_name
+    stem = _strip_uploader_prefix(stem.strip())
     normalized = re.sub(r"[._]+", " ", stem).strip()
 
     year: int | None = None

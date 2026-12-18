@@ -11,6 +11,7 @@ Built with Python 3.12+, Telethon, FastAPI, Uvicorn, FFmpeg and Pydantic.
 - [Installation on macOS](#installation-on-macos)
 - [Installation on Windows](#installation-on-windows)
 - [First-Time Setup](#first-time-setup)
+- [Settings](#settings)
 - [Watching on Your Phone](#watching-on-your-phone)
 - [Updating](#updating)
 - [Troubleshooting](#troubleshooting)
@@ -23,11 +24,14 @@ Built with Python 3.12+, Telethon, FastAPI, Uvicorn, FFmpeg and Pydantic.
 - **Desktop app on macOS and Windows.** On a Mac, `TeleFlix.app` starts the local server (`http://127.0.0.1:8000`) and opens TeleFlix in its own window, with full-screen support. Quitting the app stops the server. On Windows, the Start menu shortcut starts the server and opens TeleFlix in its own window.
 - **Fast streaming from Telegram.** HTTP range requests (`206 Partial Content`) over Telethon's `iter_download`, with 4 KiB-aligned offsets and automatic `file_reference` refresh. An in-memory header and tail cache, an asynchronous read-ahead buffer and native decryption (`cryptg` where available, otherwise Python's built-in OpenSSL) give fast start-up and seeking in the browser and in VLC.
 - **Built-in player.** Direct playback for `.mp4` and `.mov` files, and on-demand FFmpeg HLS for `.mkv` files with surround audio (EAC3, DD+ 5.1, DTS, AC3). Hardware encoding is detected automatically: Apple VideoToolbox on macOS; NVIDIA NVENC, Intel Quick Sync or AMD AMF on Windows, with a `libx264` fallback. Audio tracks and text subtitles can be switched during playback, and the selected tracks and playback position are saved for each title (Continue Watching).
-- **Posters and artwork.** Posters, backdrops, ratings, descriptions and genre rows from TMDB (optional API key), poster photos posted next to a video in Telegram, Telegram thumbnails, or frames extracted with FFmpeg.
+- **Posters and artwork.** Posters, backdrops, ratings, descriptions and genre rows from TMDB (optional API key), poster photos posted next to a video in Telegram, Telegram thumbnails, or frames extracted with FFmpeg. TeleFlix reads each title and year from the file name, ignoring quality tags and uploader tags at the start such as `@ChannelName` or `www.example.com`. A lookup that fails because TMDB cannot be reached is retried later rather than recorded as "no match".
+- **Browse by rating and picture quality.** Home has a **Top Rated** row, ordered by the average of the IMDb, Rotten Tomatoes and TMDB scores that are known for each title (each on a 100-point scale), and rows for **4K Ultra HD**, **1080p Full HD** and **720p & Below**, based on the quality tag in the file name (such as `2160p` or `1080p`). **See All** opens the complete list, with tabs to switch between the four. Top Rated lists each movie once; the quality rows list every file, so a movie available in 4K and 1080p appears in both.
 - **IMDb and Rotten Tomatoes ratings.** With an optional OMDb API key, each card shows its IMDb rating and Rotten Tomatoes score with the sites' logos (scores under 50% in red), and clicking one opens the title's page on that site. When only one of the two is known, the TMDB rating fills the second line; a movie's details show all three. Ratings are saved locally and refreshed every few days for new releases and monthly for older titles.
 - **Phone access.** The **Mobile** window shows a QR code that opens TeleFlix on any iPhone or Android phone on the same Wi-Fi network, with nothing to install on the phone. On Windows, it detects firewall and network settings that block phones and can fix them. Its **Anywhere** tab sets up Tailscale (free) for access away from home. TeleFlix can also be added to the phone's Home Screen.
 - **External players.** Open videos in VLC (macOS, Windows, iOS, Android) or MX Player (Android), copy the stream link, or download an `.m3u` playlist file.
-- **One-time sign-in.** Sign in to Telegram once with your API ID, API hash, phone number, login code and, if enabled, your Two-Step Verification password. The session is stored locally in `data/sessions/`. Sources can be added or removed at any time under **Channels** in the top bar, and the local SQLite library (`data/hub.db`) updates automatically.
+- **One-time sign-in.** Sign in to Telegram once with your API ID, API hash, phone number, login code and, if enabled, your Two-Step Verification password. The session is stored locally in `data/sessions/`. Sources can be added or removed at any time under **Settings > Channels**, and the local SQLite library (`data/hub.db`) updates automatically.
+- **English, Malayalam and Hindi.** TeleFlix asks for a language the first time it opens, and the language can be changed at any time under **Settings > Language**. The choice applies on every device that opens TeleFlix, including phones. Dates, numbers, file sizes and durations follow the language. Movie titles and descriptions from TMDB are shown as TMDB provides them.
+- **Settings page.** Language, channels, movie information and ratings keys, Find Movie, phone access and the Telegram account are all in one place, at `#/settings` in the address bar. On a phone, Settings opens as a list with one page per section.
 
 ---
 
@@ -197,26 +201,44 @@ copy .env.example .env
 
 TeleFlix shows these steps on screen the first time it opens and checks each entry as you go.
 
-1. **Connect TeleFlix to Telegram** (about two minutes, once only):
+1. **Choose your language:** English, Malayalam (മലയാളം) or Hindi (हिन्दी). TeleFlix suggests the language your browser uses, and switches the page as soon as you tap one. Click **Continue** to keep it. Until setup is finished, the globe button at the top right of the setup screens changes it again; afterwards, use **Settings > Language**.
+2. **Connect TeleFlix to Telegram** (about two minutes, once only):
    1. Click **Open my.telegram.org**, enter your phone number including the country code, and click **Next**.
    2. Telegram sends a code to your Telegram app (not by SMS). Enter it on the website and click **Sign In**.
    3. Click **API development tools**. If a form appears, enter `TeleFlix` as the App title and `teleflix` as the Short name, choose **Desktop**, and click **Create application**.
    4. Copy **App api_id** and **App api_hash** into TeleFlix and click **Continue**. Alternatively, copy the whole page (Ctrl+A, then Ctrl+C; on a Mac, Command-A, then Command-C) and paste it into either field, and TeleFlix finds both values.
-2. **Enter your phone number** including the country code (for example, `+1 555 123 4567`), and click **Send me a code**.
-3. **Enter the code** that Telegram sends to your Telegram app, followed by your Two-Step Verification password if your account has one. The session is saved locally in `data/sessions/`, so this is needed only once.
-4. **Choose your sources:** select the channels, groups, chats or Saved Messages that contain your videos, and click **Build My TeleFlix**.
-5. **Add posters (optional):** click **Channels** in the top bar, paste your TMDB API key (a v3 key or a v4 Read Access Token), and click **Apply Key**. Alternatively, set `TMDB_API_KEY=` in `.env`.
-6. **Add IMDb and Rotten Tomatoes ratings (optional, needs step 5):**
+3. **Enter your phone number** including the country code (for example, `+1 555 123 4567`), and click **Send me a code**.
+4. **Enter the code** that Telegram sends to your Telegram app, followed by your Two-Step Verification password if your account has one. The session is saved locally in `data/sessions/`, so this is needed only once.
+5. **Choose your sources:** select the channels, groups, chats or Saved Messages that contain your videos, and click **Build My TeleFlix**.
+6. **Add posters (optional):** click **Settings** (the gear at the top right), then **Movie Info & Ratings**. Paste your TMDB API key (a v3 key or a v4 Read Access Token) and click **Apply Key**. Alternatively, set `TMDB_API_KEY=` in `.env`.
+7. **Add IMDb and Rotten Tomatoes ratings (optional, needs step 6):**
    1. Get a free key at [omdbapi.com/apikey.aspx](https://www.omdbapi.com/apikey.aspx): choose **FREE**, fill in the form, then click the activation link in the email OMDb sends you.
-   2. In **Channels**, paste the key into **IMDb and Rotten Tomatoes ratings** and click **Apply Key**. TeleFlix checks the key with OMDb before saving it. Alternatively, set `OMDB_API_KEY=` in `.env`.
+   2. In **Settings > Movie Info & Ratings**, paste the key into **IMDb and Rotten Tomatoes ratings** and click **Apply Key**. TeleFlix checks the key with OMDb before saving it. Alternatively, set `OMDB_API_KEY=` in `.env`.
 
 If my.telegram.org shows "ERROR" or does not send a code, turn off any VPN or proxy, try another browser with ad blockers disabled, and do not use the word "Telegram" in the App title. If it still fails, try again a few hours later; Telegram sometimes limits new app registrations for a while.
 
 ---
 
+## Settings
+
+Click **Settings** (the gear at the top right) or choose **Settings** from the account menu. Each section has its own address, so the browser's Back button returns to the previous section.
+
+| Section | What it does |
+| --- | --- |
+| **Language** | Switches TeleFlix between English, Malayalam and Hindi straight away, on every device. |
+| **Channels** | Adds or removes the channels, groups and chats TeleFlix shows. **Save & Update Library** applies the change; **Scan Older Messages** looks further back in the selected channels. |
+| **Movie Info & Ratings** | The optional TMDB and OMDb keys (see [First-Time Setup](#first-time-setup)), and whether posters, video frames and ratings are on. |
+| **Find Movie** | The Telegram bot or group that **Find Movie** searches, and the channel it saves movies to. |
+| **Watch on Phone** | Opens the **Mobile** window (see [Watching on Your Phone](#watching-on-your-phone)). Not shown on phones and tablets. |
+| **Account** | Shows the Telegram account TeleFlix uses, and **Sign Out**. Signing out clears the library, the channels and any keys added in TeleFlix from this computer (keys set in `.env` stay), and keeps the language. |
+
+Some text stays in English in every language: names such as Telegram, TMDB, IMDb and Tailscale; the names of buttons on other websites and apps (for example **API development tools** on my.telegram.org, and **Yes** in Windows prompts), so they match what you see there; and TMDB's required attribution notice.
+
+---
+
 ## Watching on Your Phone
 
-Keep TeleFlix running on the computer (the TeleFlix app on a Mac, or the **TeleFlix server** window on Windows) and keep the computer awake. Then click **Mobile** at the top right of TeleFlix. The window has two tabs: **At home** and **Anywhere**.
+Keep TeleFlix running on the computer (the TeleFlix app on a Mac, or the **TeleFlix server** window on Windows) and keep the computer awake. Then click **Mobile** at the top right of TeleFlix, or open **Settings > Watch on Phone** and click **Set Up My Phone**. The window has two tabs: **At home** and **Anywhere**.
 
 ### At Home
 
@@ -294,6 +316,14 @@ This affects older TeleFlix installations; run the install command again to upda
 - `uvicorn.exe`: start TeleFlix from its Start menu shortcut or `Start TeleFlix.bat`, or run `.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000`.
 - `cryptg…pyd`: run `.venv\Scripts\python.exe -m pip uninstall cryptg`. TeleFlix then uses Python's built-in OpenSSL, and the server log shows `Telegram decryption backend: OpenSSL …`.
 - `rustc.exe`: pip checks for a Rust compiler during installs. This is harmless, and `install.ps1` hides Rust from pip.
+
+### Library
+
+**A movie has no poster, or is missing from Top Rated.**
+TeleFlix finds posters and ratings on TMDB using the title and year in the file name, so check that a TMDB key is saved under **Settings > Movie Info & Ratings**. If TMDB could not be reached, TeleFlix pauses briefly and tries again on its own. To check every unmatched title again right away, click **Apply Key** with the same key. A file whose name has no year and starts with extra words (for example `MCU Lift.mkv`) may still not be found: without a year, TeleFlix cannot reliably tell the extra words from the title, so it does not guess.
+
+**A movie is missing from the 4K, 1080p or 720p rows.**
+These rows use the quality tag in the file name (`2160p`, `4K`, `UHD`, `1080p`, `720p`, `480p` or `360p`). Files without one appear only in the other rows.
 
 ### Phone Access
 

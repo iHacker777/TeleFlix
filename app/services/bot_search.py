@@ -407,6 +407,7 @@ class BotSearchService:
         return BotSearchActionResponse(
             status="timeout",
             callback_notice=callback_notice or "No response from bot yet. Try again or check Telegram.",
+            callback_notice_code=None if callback_notice else "bot_no_reply",
             target_chat_id=target_chat_id,
             target_chat_title=target_chat_title,
         )
@@ -443,7 +444,13 @@ class BotSearchService:
                 lambda: client.send_message(bot_entity, query.strip()),
             )
         except errors.FloodWaitError as exc:
-            raise TelegramAuthError(f"Telegram rate limit hit. Retry in {exc.seconds}s.", status_code=429) from exc
+            raise TelegramAuthError(
+                f"Telegram rate limit hit. Retry in {exc.seconds}s.",
+                status_code=429,
+                code="flood",
+                reason="flood_wait",
+                params={"seconds": int(exc.seconds)},
+            ) from exc
 
         saved_items = await self._forward_videos_to_target(client, dest_chat_id, dest_title, videos)
         return self._build_action_response(

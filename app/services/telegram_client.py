@@ -15,15 +15,27 @@ logger = logging.getLogger(__name__)
 class TelegramAuthError(Exception):
     """Domain error raised during Telegram authentication or connection.
 
-    ``message`` is shown to the user as-is, so it is written in plain language. ``code`` is a
-    stable identifier the web UI uses to decide which sign-in step to show.
+    ``message`` is shown to the user when the page has no translation for it, so it is written in
+    plain language. ``code`` is a stable identifier the web UI uses to decide which sign-in step to
+    show. ``reason`` names the exact message in the page's language files (it defaults to ``code``)
+    and ``params`` fills its blanks.
     """
 
-    def __init__(self, message: str, status_code: int = 400, code: str = "telegram_error") -> None:
+    def __init__(
+        self,
+        message: str,
+        status_code: int = 400,
+        code: str = "telegram_error",
+        *,
+        reason: str | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(message)
         self.message = message
         self.status_code = status_code
         self.code = code
+        self.reason = reason or code
+        self.params = params or {}
 
 
 KEYS_REJECTED_MESSAGE = (
@@ -53,6 +65,8 @@ def _flood_wait_error(exc: errors.FloodWaitError) -> TelegramAuthError:
         f"Telegram asks you to wait {describe_wait(exc.seconds)} before trying again.",
         status_code=429,
         code="flood",
+        reason="flood_wait",
+        params={"seconds": int(exc.seconds)},
     )
 
 
@@ -61,6 +75,7 @@ def _network_error(exc: Exception) -> TelegramAuthError:
         f"TeleFlix couldn't reach Telegram. Check your internet connection and try again. (Details: {exc})",
         status_code=502,
         code="network",
+        params={"details": str(exc)},
     )
 
 
@@ -248,10 +263,14 @@ class TelegramSessionManager:
                 sent = await self._client.send_code_request(clean_phone)
             except errors.ApiIdInvalidError as exc:
                 await self._forget_rejected_keys(eff_api_id, eff_api_hash)
-                raise TelegramAuthError(KEYS_REJECTED_MESSAGE, status_code=400, code="api_id_invalid") from exc
+                raise TelegramAuthError(
+                    KEYS_REJECTED_MESSAGE, status_code=400, code="api_id_invalid", reason="api_keys_rejected"
+                ) from exc
             except errors.ApiIdPublishedFloodError as exc:
                 await self._forget_rejected_keys(eff_api_id, eff_api_hash)
-                raise TelegramAuthError(KEYS_PUBLISHED_MESSAGE, status_code=400, code="api_id_invalid") from exc
+                raise TelegramAuthError(
+                    KEYS_PUBLISHED_MESSAGE, status_code=400, code="api_id_invalid", reason="api_id_published"
+                ) from exc
             except errors.PhoneNumberInvalidError as exc:
                 raise TelegramAuthError(
                     "Telegram doesn't recognize this phone number. Check it, and make sure it starts "
@@ -264,12 +283,14 @@ class TelegramSessionManager:
                     "Telegram has blocked this phone number, so TeleFlix can't sign in with it.",
                     status_code=400,
                     code="phone_invalid",
+                    reason="phone_banned",
                 ) from exc
             except (errors.PhoneNumberFloodError, errors.PhonePasswordFloodError) as exc:
                 raise TelegramAuthError(
                     "Telegram has seen too many sign-in attempts for this number. Wait a few hours, then try again.",
                     status_code=429,
                     code="flood",
+                    reason="phone_flood",
                 ) from exc
             except errors.SendCodeUnavailableError as exc:
                 raise TelegramAuthError(
@@ -277,6 +298,7 @@ class TelegramSessionManager:
                     "or wait a few minutes and try again.",
                     status_code=429,
                     code="flood",
+                    reason="send_code_unavailable",
                 ) from exc
             except errors.FloodWaitError as exc:
                 raise _flood_wait_error(exc) from exc
@@ -304,7 +326,9 @@ class TelegramSessionManager:
         """Complete OTP verification or transition to 2FA password step if required."""
         async with self._lock:
             if self._client is None or self._state != AuthState.AWAITING_CODE:
-                raise TelegramAuthError(SIGN_IN_TIMED_OUT_MESSAGE, status_code=409, code="no_pending_login")
+                raise TelegramAuthError(
+                    SIGN_IN_TIMED_OUT_MESSAGE, status_code=409, code="no_pending_login", reason="sign_in_timed_out"
+                )
 
             clean_code = "".join(ch for ch in code if ch.isdigit()) or code.strip()
             try:
@@ -348,6 +372,7 @@ class TelegramSessionManager:
                     "first, then come back.",
                     status_code=400,
                     code="phone_invalid",
+                    reason="phone_unregistered",
                 ) from exc
             except errors.FloodWaitError as exc:
                 raise _flood_wait_error(exc) from exc
@@ -375,7 +400,9 @@ class TelegramSessionManager:
         """Complete 2FA password verification."""
         async with self._lock:
             if self._client is None or self._state != AuthState.AWAITING_PASSWORD:
-                raise TelegramAuthError(SIGN_IN_TIMED_OUT_MESSAGE, status_code=409, code="no_pending_login")
+                raise TelegramAuthError(
+                    SIGN_IN_TIMED_OUT_MESSAGE, status_code=409, code="no_pending_login", reason="sign_in_timed_out"
+                )
 
             try:
                 if not self._client.is_connected():
@@ -457,6 +484,7 @@ class TelegramSessionManager:
             raise TelegramAuthError(
                 "Telegram client is not authenticated. Please sign in first.",
                 status_code=401,
+                reason="not_signed_in",
             )
 
         if not self._client.is_connected():
@@ -468,5 +496,6 @@ class TelegramSessionManager:
                         raise TelegramAuthError(
                             "Telegram session expired or was revoked. Please sign in again.",
                             status_code=401,
+                            reason="session_expired",
                         )
         return self._client

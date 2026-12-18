@@ -1,6 +1,7 @@
 /* "Watch on your phone": the Mobile button and its window.
-   Uses helpers from app.js: el, apiFetch, showToast, setButtonLoading, copyToClipboard,
-   openSheet, closeSheet, sheetCloseHandlers, enableSheetDrag, escapeHtml, iconSvg, animateIn. */
+   Uses helpers from app.js: el, apiFetch, showToast, setButtonLoading, copyToClipboard, serverText,
+   openSheet, closeSheet, sheetCloseHandlers, enableSheetDrag, escapeHtml, iconSvg, animateIn;
+   and t / I18n from i18n.js. Texts with markup come from the "_html" entries of the language files. */
 (() => {
   const POLL_MS = 2000;
   const BUSY_POLL_MS = 1000;
@@ -38,10 +39,12 @@
 
   /* ---------- small helpers ---------- */
 
-  // Replace a container's content only when its structure changes, so animations and focus survive polling.
+  // Replace a container's content only when its structure (or the language) changes,
+  // so animations and focus survive polling.
   function patch(container, key, html) {
-    if (container.dataset.key === key) return false;
-    container.dataset.key = key;
+    const fullKey = `${I18n.locale}|${key}`;
+    if (container.dataset.key === fullKey) return false;
+    container.dataset.key = fullKey;
     container.innerHTML = html;
     return true;
   }
@@ -63,7 +66,7 @@
       img.hidden = true;
       card.classList.add("is-unavailable");
       if (!card.querySelector(".qr-fallback")) {
-        card.insertAdjacentHTML("beforeend", '<span class="qr-fallback">The QR code isn\'t available. Type the address instead.</span>');
+        card.insertAdjacentHTML("beforeend", `<span class="qr-fallback">${escapeHtml(t("mobile.qrUnavailable"))}</span>`);
       }
     };
     img.src = src;
@@ -73,43 +76,44 @@
     return (info?.devices || []).find((d) => d.via === via && d.seconds_ago <= CONNECTED_WITHIN_SECONDS) || null;
   }
 
+  // The kinds of device the server recognises (phone_access.device_name), as people say them.
   const FRIENDLY_DEVICES = {
-    iPhone: "Your iPhone",
-    iPad: "Your iPad",
-    "Mac or iPad": "Your iPad or Mac",
-    "Android phone": "Your Android phone",
-    "Android tablet": "Your Android tablet",
-    TV: "Your TV",
-    "Windows PC": "A Windows PC",
-    Chromebook: "A Chromebook",
-    Computer: "A computer",
-    VLC: "VLC",
+    iPhone: "mobile.device.iphone",
+    iPad: "mobile.device.ipad",
+    "Mac or iPad": "mobile.device.macOrIpad",
+    "Android phone": "mobile.device.androidPhone",
+    "Android tablet": "mobile.device.androidTablet",
+    TV: "mobile.device.tv",
+    "Windows PC": "mobile.device.windowsPc",
+    Chromebook: "mobile.device.chromebook",
+    Computer: "mobile.device.computer",
+    VLC: "mobile.device.vlc",
   };
 
   function renderLiveStatus(node, device, via) {
     const textNode = node.querySelector(".live-text");
     const connected = Boolean(device);
-    const who = connected ? FRIENDLY_DEVICES[device.device] || "Your phone" : "";
+    const who = connected ? t(FRIENDLY_DEVICES[device.device] || "mobile.device.phone") : "";
     const text = connected
-      ? `${who} is connected${via === "tailscale" ? " through Tailscale" : ""}`
-      : "Waiting for your phone…";
+      ? t(via === "tailscale" ? "mobile.connectedTailscale" : "mobile.connected", { device: who })
+      : t("mobile.waiting");
     if (textNode.textContent !== text) textNode.textContent = text;
     if (connected !== node.classList.contains("is-connected")) {
       node.classList.toggle("is-connected", connected);
-      if (connected && m.open && !m.connected[via]) showToast(`${text}!`);
+      if (connected && m.open && !m.connected[via]) showToast(text);
     }
     m.connected[via] = connected;
   }
 
   function fixNote(phase) {
     if (phase === "waiting_for_permission") {
-      return `<div class="problem-note">${iconSvg("shield")}<span><strong>Click Yes</strong> in the Windows window that just opened.<br><span class="small muted">Don't see it? Click the flashing shield icon in the taskbar at the bottom of your screen.</span></span></div>`;
+      return `<div class="problem-note">${iconSvg("shield")}<span>${I18n.html("mobile.fix.clickYes_html")}<br><span class="small muted">${escapeHtml(t("mobile.fix.cantSeeIt"))}</span></span></div>`;
     }
     if (phase === "working") {
-      return '<div class="problem-note"><span class="spinner small" aria-hidden="true"></span><span>Changing the setting…</span></div>';
+      return `<div class="problem-note"><span class="spinner small" aria-hidden="true"></span><span>${escapeHtml(t("mobile.fix.working"))}</span></div>`;
     }
     if (phase === "rechecking") {
-      return '<div class="problem-note"><span class="spinner small" aria-hidden="true"></span><span>Done. Checking again…</span></div>';
+      return `<div class="problem-note"><span class="spinner small" aria-hidden="true"></span><span>${escapeHtml(t("mobile.fix.rechecking"))}</span></div>`;
     }
     return "";
   }
@@ -124,7 +128,10 @@
       ${actions ? `<div class="problem-actions">${actions}</div>` : ""}`;
   }
 
-  const OTHER_COMPUTER_NOTE = `<div class="problem-note">${iconSvg("info")}<span>To fix this, open TeleFlix on the computer where it's installed and click <strong>Mobile</strong>.</span></div>`;
+  const otherComputerNote = () => `<div class="problem-note">${iconSvg("info")}<span>${I18n.html("mobile.otherComputer_html")}</span></div>`;
+
+  // A message from the server (an install or fix result), in the page's language when possible.
+  const stateMessage = (s) => serverText(s?.message_code, s?.message, s?.message_params);
 
   /* ---------- "At home" ---------- */
 
@@ -132,15 +139,15 @@
     const fix = info.fix || { phase: "idle" };
     const busy = FIX_BUSY.includes(fix.phase);
     const wifiName = info.lan?.network_name ? escapeHtml(info.lan.network_name) : "";
-    const retryLabel = fix.phase === "cancelled" || fix.phase === "failed" ? "Try Again" : null;
+    const retryLabel = fix.phase === "cancelled" || fix.phase === "failed" ? t("common.tryAgain") : null;
     const failNote = (fix.phase === "cancelled" || fix.phase === "failed") && fix.message
-      ? `<div class="problem-note">${iconSvg("info")}<span>${escapeHtml(fix.message)}</span></div>`
+      ? `<div class="problem-note">${iconSvg("info")}<span>${escapeHtml(stateMessage(fix))}</span></div>`
       : "";
     const stillBlocked = fix.phase === "done" && m.fixStartedHere;
     const others = info.firewall?.other_firewalls || [];
     const otherNote = stillBlocked
-      ? `<div class="problem-note">${iconSvg("info")}<span>TeleFlix changed the setting, but your phone still can't connect.${
-          others.length ? ` ${escapeHtml(others.join(", "))} may be blocking it: allow TeleFlix (Python) there.` : ""
+      ? `<div class="problem-note">${iconSvg("info")}<span>${escapeHtml(t("mobile.fix.stillBlocked"))}${
+          others.length ? ` ${escapeHtml(t("mobile.fix.otherFirewall", { names: I18n.formatList(others) }))}` : ""
         }</span></div>`
       : "";
 
@@ -150,8 +157,8 @@
           key: "local-only",
           html: problemCard({
             icon: "lock",
-            title: "TeleFlix is set to work only on this computer",
-            body: "To let your phone in: open the TeleFlix folder, open the file named <strong>.env</strong> with Notepad, change <strong>HOST=127.0.0.1</strong> to <strong>HOST=0.0.0.0</strong>, save it, then close TeleFlix and open it again.",
+            title: escapeHtml(t("mobile.problem.localOnlyTitle")),
+            body: I18n.html("mobile.problem.localOnly_html"),
           }),
         };
       case "no_network":
@@ -159,8 +166,8 @@
           key: "no-network",
           html: problemCard({
             icon: "wifi",
-            title: "This computer isn't connected to Wi-Fi",
-            body: "Connect it to your home Wi-Fi: click the Wi-Fi icon near the clock and choose your network. This window updates by itself.",
+            title: escapeHtml(t("mobile.problem.noNetworkTitle")),
+            body: escapeHtml(t("mobile.problem.noNetwork")),
           }),
         };
       case "blocks_all":
@@ -168,8 +175,8 @@
           key: "blocks-all",
           html: problemCard({
             icon: "shield",
-            title: "Windows is blocking all incoming connections",
-            body: "Open <strong>Windows Security</strong>, click <strong>Firewall &amp; network protection</strong>, then <strong>Private network</strong>, and turn off the box under <strong>Incoming connections</strong>. This window updates by itself.",
+            title: escapeHtml(t("mobile.problem.blocksAllTitle")),
+            body: I18n.html("mobile.problem.blocksAll_html"),
           }),
         };
       case "public_network": {
@@ -178,25 +185,27 @@
             key: "not-home",
             html: problemCard({
               icon: "lock",
-              title: "Phones can only connect on your home Wi-Fi",
-              body: "On public Wi-Fi, strangers could reach this computer, so TeleFlix keeps it hidden. Use <strong>Anywhere</strong> instead. It works on any Wi-Fi.",
-              actions: `<button class="btn btn-primary" type="button" data-action="use-anywhere">${iconSvg("globe")}<span>Use Anywhere</span></button>
-                        <button class="btn btn-plain" type="button" data-action="back-to-home">Go Back</button>`,
+              title: escapeHtml(t("mobile.problem.notHomeTitle")),
+              body: I18n.html("mobile.problem.notHome_html"),
+              actions: `<button class="btn btn-primary" type="button" data-action="use-anywhere">${iconSvg("globe")}<span>${escapeHtml(t("mobile.problem.useAnywhere"))}</span></button>
+                        <button class="btn btn-plain" type="button" data-action="back-to-home">${escapeHtml(t("common.goBack"))}</button>`,
             }),
           };
         }
-        const title = wifiName ? `Is “${wifiName}” your home Wi-Fi?` : "Is this your home Wi-Fi?";
+        const title = wifiName
+          ? escapeHtml(t("mobile.problem.isHomeWifiNamed", { name: info.lan.network_name }))
+          : escapeHtml(t("mobile.problem.isHomeWifi"));
         const actions = !info.on_this_computer || !info.can_fix || busy
           ? ""
-          : `<button class="btn btn-primary" type="button" data-action="allow-home">${iconSvg("check")}<span>${retryLabel ? "Yes, Try Again" : "Yes, It's My Home Wi-Fi"}</span></button>
-             <button class="btn btn-gray" type="button" data-action="not-home">No</button>`;
+          : `<button class="btn btn-primary" type="button" data-action="allow-home">${iconSvg("check")}<span>${escapeHtml(t(retryLabel ? "mobile.problem.yesTryAgain" : "mobile.problem.yesHome"))}</span></button>
+             <button class="btn btn-gray" type="button" data-action="not-home">${escapeHtml(t("common.no"))}</button>`;
         return {
           key: `public-${fix.phase}-${info.on_this_computer}-${Boolean(info.can_fix)}`,
           html: problemCard({
             icon: "wifi",
             title,
-            body: "Windows treats this Wi-Fi as public, like a café's, so it hides this computer from your phone. If it's your home Wi-Fi, TeleFlix can fix that for you.",
-            note: info.on_this_computer ? fixNote(fix.phase) + failNote + otherNote : OTHER_COMPUTER_NOTE,
+            body: escapeHtml(t("mobile.problem.publicNetwork")),
+            note: info.on_this_computer ? fixNote(fix.phase) + failNote + otherNote : otherComputerNote(),
             actions,
           }),
         };
@@ -204,17 +213,17 @@
       case "firewall": {
         const actions = !info.on_this_computer || !info.can_fix || busy
           ? ""
-          : `<button class="btn btn-primary" type="button" data-action="allow">${iconSvg("shield")}<span>${retryLabel || "Allow My Phone"}</span></button>
-             <button class="btn btn-plain" type="button" data-action="show-code">Show the code anyway</button>`;
+          : `<button class="btn btn-primary" type="button" data-action="allow">${iconSvg("shield")}<span>${escapeHtml(retryLabel || t("mobile.problem.allowPhone"))}</span></button>
+             <button class="btn btn-plain" type="button" data-action="show-code">${escapeHtml(t("mobile.problem.showCodeAnyway"))}</button>`;
         return {
           key: `firewall-${fix.phase}-${info.on_this_computer}-${Boolean(info.can_fix)}`,
           html: problemCard({
             icon: "shield",
-            title: "Windows Firewall is blocking your phone",
+            title: escapeHtml(t("mobile.problem.firewallTitle")),
             body: info.on_this_computer
-              ? "Click <strong>Allow My Phone</strong>. When Windows asks “Do you want to allow this app to make changes to your device?”, click <strong>Yes</strong>."
-              : "Windows on the TeleFlix computer doesn't let phones connect yet.",
-            note: info.on_this_computer ? fixNote(fix.phase) + failNote + otherNote : OTHER_COMPUTER_NOTE,
+              ? I18n.html("mobile.problem.firewall_html")
+              : escapeHtml(t("mobile.problem.firewallOtherComputer")),
+            note: info.on_this_computer ? fixNote(fix.phase) + failNote + otherNote : otherComputerNote(),
             actions,
           }),
         };
@@ -245,7 +254,7 @@
       problem = {
         key: "fixed",
         success: true,
-        html: problemCard({ icon: "check", title: "Done! Your phone can connect now.", body: "Follow the steps below." }),
+        html: problemCard({ icon: "check", title: escapeHtml(t("mobile.fix.doneTitle")), body: escapeHtml(t("mobile.fix.doneBody")) }),
       };
     }
     const blocking = problem && !problem.success && !(info.problem === "firewall" && m.showCodeAnyway);
@@ -266,14 +275,14 @@
     const lan = info.lan;
     const chip = el("homeWifiChip");
     if (lan.network_name && lan.wireless !== false) {
-      el("homeWifiText").textContent = "Your phone must use the same Wi-Fi as this computer:";
+      el("homeWifiText").textContent = t("mobile.home.sameWifiNamed");
       el("homeWifiName").textContent = lan.network_name;
       chip.classList.remove("hidden");
     } else if (lan.wireless === false) {
-      el("homeWifiText").textContent = "This computer is plugged in with a cable. Connect your phone to the Wi-Fi of the same router.";
+      el("homeWifiText").textContent = t("mobile.home.cable");
       chip.classList.add("hidden");
     } else {
-      el("homeWifiText").textContent = "Your phone must use the same Wi-Fi as this computer.";
+      el("homeWifiText").textContent = t("mobile.home.sameWifi");
       chip.classList.add("hidden");
     }
 
@@ -290,10 +299,10 @@
     const extra = [];
     const others = info.firewall?.other_firewalls || [];
     if (others.length) {
-      extra.push(`${escapeHtml(others.join(", "))} on this computer has its own firewall. If your phone can't connect, allow TeleFlix (Python) in it.`);
+      extra.push(escapeHtml(t("mobile.home.tipOtherFirewall", { names: I18n.formatList(others) })));
     }
     if (info.platform === "darwin") {
-      extra.push("On a Mac, if you're asked whether Python may accept incoming network connections, click <strong>Allow</strong>.");
+      extra.push(I18n.html("mobile.home.tipMac_html"));
     }
     for (const html of extra) {
       const li = document.createElement("li");
@@ -309,10 +318,10 @@
     const install = ts.install || { phase: "idle" };
     if (INSTALL_BUSY.includes(install.phase)) {
       const labels = {
-        preparing: "Getting ready…",
-        downloading: `Downloading Tailscale… ${install.percent || 0}%`,
-        verifying: "Checking that the download is genuine…",
-        installing: "Installing… This takes about a minute.",
+        preparing: t("mobile.ts.preparing"),
+        downloading: t("mobile.ts.downloading", { percent: I18n.formatNumber((install.percent || 0) / 100, { style: "percent" }) }),
+        verifying: t("mobile.ts.verifying"),
+        installing: t("mobile.ts.installing"),
       };
       if (install.phase === "waiting_for_permission") {
         return { key: "install-permission", state: "current", html: fixNote("waiting_for_permission") };
@@ -332,50 +341,49 @@
       };
     }
     if (ts.installed) {
-      return { key: "install-done", state: "done", html: `<span class="done-line">${iconSvg("check")}<span>Installed</span></span>` };
+      return { key: "install-done", state: "done", html: `<span class="done-line">${iconSvg("check")}<span>${escapeHtml(t("mobile.ts.installed"))}</span></span>` };
     }
     if (!ts.can_install) {
       return {
         key: "install-download",
         state: "current",
-        html: `<p>Download it from the Tailscale website and install it, then come back here.</p>
-               <a class="btn btn-primary" href="${escapeHtml(ts.links.download)}" target="_blank" rel="noopener noreferrer">${iconSvg("download")}<span>Download Tailscale</span></a>`,
+        html: `<p>${escapeHtml(t("mobile.ts.downloadManually"))}</p>
+               <a class="btn btn-primary" href="${escapeHtml(ts.links.download)}" target="_blank" rel="noopener noreferrer">${iconSvg("download")}<span>${escapeHtml(t("mobile.ts.download"))}</span></a>`,
       };
     }
     const failed = install.phase === "failed" || install.phase === "cancelled";
     return {
       key: `install-idle-${install.phase}`,
       state: "current",
-      html: `${failed && install.message ? `<div class="problem-note">${iconSvg("info")}<span>${escapeHtml(install.message)}</span></div>` : ""}
-             <p>It's free. TeleFlix downloads the official installer and checks it. When Windows asks for permission, click <strong>Yes</strong>.</p>
-             <button class="btn btn-primary" type="button" data-action="install">${iconSvg("download")}<span>${failed ? "Try Again" : "Install Tailscale"}</span></button>`,
+      html: `${failed && install.message ? `<div class="problem-note">${iconSvg("info")}<span>${escapeHtml(stateMessage(install))}</span></div>` : ""}
+             <p>${I18n.html("mobile.ts.installIntro_html")}</p>
+             <button class="btn btn-primary" type="button" data-action="install">${iconSvg("download")}<span>${escapeHtml(t(failed ? "common.tryAgain" : "mobile.ts.install"))}</span></button>`,
     };
   }
 
   function signInStep(ts) {
     if (!ts.installed) return { key: "signin-wait", state: "upcoming", html: "" };
     if (ts.state === "Running") {
-      const who = ts.account ? ` as ${escapeHtml(ts.account)}` : "";
-      return { key: `signin-done-${ts.account}`, state: "done", html: `<span class="done-line">${iconSvg("check")}<span>Signed in${who}</span></span>` };
+      const done = ts.account ? t("mobile.ts.signedInAs", { account: ts.account }) : t("mobile.ts.signedIn");
+      return { key: `signin-done-${ts.account}`, state: "done", html: `<span class="done-line">${iconSvg("check")}<span>${escapeHtml(done)}</span></span>` };
     }
-    const message = m.tsMessage ? `<div class="problem-note">${iconSvg("info")}<span>${escapeHtml(m.tsMessage)}</span></div>` : "";
+    const tsText = typeof m.tsMessage === "function" ? m.tsMessage() : m.tsMessage;
+    const message = tsText ? `<div class="problem-note">${iconSvg("info")}<span>${escapeHtml(tsText)}</span></div>` : "";
     if (m.signInUrl) {
       return {
-        key: `signin-pending-${m.signInUrl}-${m.tsMessage}`,
+        key: `signin-pending-${m.signInUrl}-${tsText}`,
         state: "current",
-        html: `<div class="problem-note"><span class="spinner small" aria-hidden="true"></span><span>Finish signing in on the page that opened in your browser, then come back here.</span></div>
-               <a class="btn btn-plain btn-sm" href="${escapeHtml(m.signInUrl)}" target="_blank" rel="noopener noreferrer">${iconSvg("external")}<span>Open the sign-in page again</span></a>`,
+        html: `<div class="problem-note"><span class="spinner small" aria-hidden="true"></span><span>${escapeHtml(t("mobile.ts.finishSignIn"))}</span></div>
+               <a class="btn btn-plain btn-sm" href="${escapeHtml(m.signInUrl)}" target="_blank" rel="noopener noreferrer">${iconSvg("external")}<span>${escapeHtml(t("mobile.ts.openSignInAgain"))}</span></a>`,
       };
     }
     const turnOn = ts.state === "Stopped";
     return {
-      key: `signin-${ts.state}-${m.tsMessage}`,
+      key: `signin-${ts.state}-${tsText}`,
       state: "current",
       html: `${message}
-             <p>${turnOn
-               ? "Tailscale is switched off. Turn it on to continue."
-               : "A sign-in page opens in your browser. Use Google, Microsoft, Apple or GitHub, any account you like. <strong>Remember which one</strong>: your phone needs the same."}</p>
-             <button class="btn btn-primary" type="button" data-action="sign-in">${iconSvg(turnOn ? "check" : "person")}<span>${turnOn ? "Turn On Tailscale" : "Sign In to Tailscale"}</span></button>`,
+             <p>${turnOn ? escapeHtml(t("mobile.ts.switchedOff")) : I18n.html("mobile.ts.signInIntro_html")}</p>
+             <button class="btn btn-primary" type="button" data-action="sign-in">${iconSvg(turnOn ? "check" : "person")}<span>${escapeHtml(t(turnOn ? "mobile.ts.turnOn" : "mobile.ts.signIn"))}</span></button>`,
     };
   }
 
@@ -386,26 +394,25 @@
       return {
         key: `phone-done-${online.name}`,
         state: "done",
-        html: `<span class="done-line">${iconSvg("check")}<span>${escapeHtml(online.name)} is on Tailscale</span></span>`,
+        html: `<span class="done-line">${iconSvg("check")}<span>${escapeHtml(t("mobile.ts.phoneOnline", { name: online.name }))}</span></span>`,
       };
     }
-    const account = ts.account ? `<strong>${escapeHtml(ts.account)}</strong>` : "the same account";
-    const store = m.store === "android" ? "Google Play" : "the App Store";
+    const android = m.store === "android";
     return {
       key: `phone-${m.store}-${ts.account}`,
       state: "current",
-      html: `<div class="segmented store-switch" role="tablist" aria-label="Your phone" data-index="${m.store === "android" ? 1 : 0}">
+      html: `<div class="segmented store-switch" role="tablist" aria-label="${escapeHtml(t("mobile.ts.yourPhone"))}" data-index="${android ? 1 : 0}">
                <span class="segmented-thumb" aria-hidden="true"></span>
-               <button type="button" role="tab" aria-selected="${m.store === "ios"}" data-action="store-ios">iPhone</button>
-               <button type="button" role="tab" aria-selected="${m.store === "android"}" data-action="store-android">Android</button>
+               <button type="button" role="tab" aria-selected="${m.store === "ios"}" data-action="store-ios" lang="en">iPhone</button>
+               <button type="button" role="tab" aria-selected="${android}" data-action="store-android" lang="en">Android</button>
              </div>
              <div class="store-layout">
-               <div class="qr-card ts-store-card"><img class="ts-store-qr" alt="QR code for the Tailscale app in ${store}" width="150" height="150" /></div>
+               <div class="qr-card ts-store-card"><img class="ts-store-qr" alt="${escapeHtml(t(android ? "mobile.ts.storeQrAltAndroid" : "mobile.ts.storeQrAltIos"))}" width="150" height="150" /></div>
                <ol class="store-steps">
-                 <li>Scan the code with your phone's camera to get the free <strong>Tailscale</strong> app from ${store}.</li>
-                 <li>Open it and tap <strong>Get Started</strong>.</li>
-                 <li>When your phone asks, allow the <strong>VPN</strong>. That's how Tailscale connects.</li>
-                 <li>Sign in with ${account}.</li>
+                 <li>${I18n.html(android ? "mobile.ts.storeStep1Android_html" : "mobile.ts.storeStep1Ios_html")}</li>
+                 <li>${I18n.html("mobile.ts.storeStep2_html")}</li>
+                 <li>${I18n.html("mobile.ts.storeStep3_html")}</li>
+                 <li>${ts.account ? I18n.html("mobile.ts.storeStep4Account_html", { account: ts.account }) : escapeHtml(t("mobile.ts.storeStep4"))}</li>
                </ol>
              </div>`,
       update(container) {
@@ -422,17 +429,17 @@
       key: `open-${ts.url}`,
       state: device ? "done" : "current",
       html: `<div class="qr-layout">
-               <div class="qr-card ts-open-card"><img class="ts-open-qr" alt="QR code that opens TeleFlix on your phone through Tailscale" width="196" height="196" /></div>
+               <div class="qr-card ts-open-card"><img class="ts-open-qr" alt="${escapeHtml(t("mobile.ts.openQrAlt"))}" width="196" height="196" /></div>
                <div class="qr-side">
-                 <p class="with-icon">${iconSvg("camera")}<span>Turn Tailscale on in its app on your phone. Then scan this code with the <strong>Camera</strong> app and tap the link. It works on any Wi-Fi, and on mobile data.</span></p>
+                 <p class="with-icon">${iconSvg("camera")}<span>${I18n.html("mobile.ts.openTip_html")}</span></p>
                  <div class="address-box">
-                   <span class="address-label">Or type this into Safari or Chrome on your phone:</span>
+                   <span class="address-label">${escapeHtml(t("mobile.ts.typeAddress"))}</span>
                    <div class="address-row">
-                     <code class="address">${escapeHtml(ts.url)}</code>
-                     <button class="btn btn-gray btn-sm" type="button" data-copy="${escapeHtml(ts.url)}">${iconSvg("copy")}<span>Copy</span></button>
+                     <code class="address" dir="ltr">${escapeHtml(ts.url)}</code>
+                     <button class="btn btn-gray btn-sm" type="button" data-copy="${escapeHtml(ts.url)}">${iconSvg("copy")}<span>${escapeHtml(t("common.copy"))}</span></button>
                    </div>
                  </div>
-                 <div class="live-status ts-live" role="status" aria-live="polite"><span class="live-dot" aria-hidden="true"></span><span class="live-text">Waiting for your phone…</span></div>
+                 <div class="live-status ts-live" role="status" aria-live="polite"><span class="live-dot" aria-hidden="true"></span><span class="live-text">${escapeHtml(t("mobile.waiting"))}</span></div>
                </div>
              </div>`,
       update(container) {
@@ -458,8 +465,8 @@
       problemBox.classList.remove("hidden");
       patch(problemBox, "away-other", problemCard({
         icon: "info",
-        title: "Set this up on the TeleFlix computer",
-        body: "Open TeleFlix on the computer where it's installed, click <strong>Mobile</strong>, then <strong>Anywhere</strong>.",
+        title: escapeHtml(t("mobile.away.otherComputerTitle")),
+        body: I18n.html("mobile.away.otherComputer_html"),
       }));
       return;
     }
@@ -474,10 +481,10 @@
       problemBox.classList.remove("hidden");
       patch(problemBox, `away-firewall-${fix.phase}`, problemCard({
         icon: "shield",
-        title: "Windows Firewall is blocking your phone",
-        body: "Click <strong>Allow My Phone</strong>. When Windows asks “Do you want to allow this app to make changes to your device?”, click <strong>Yes</strong>.",
-        note: fixNote(fix.phase) + ((fix.phase === "cancelled" || fix.phase === "failed") && fix.message ? `<div class="problem-note">${iconSvg("info")}<span>${escapeHtml(fix.message)}</span></div>` : ""),
-        actions: busy ? "" : `<button class="btn btn-primary" type="button" data-action="allow-tailscale">${iconSvg("shield")}<span>Allow My Phone</span></button>`,
+        title: escapeHtml(t("mobile.problem.firewallTitle")),
+        body: I18n.html("mobile.problem.firewall_html"),
+        note: fixNote(fix.phase) + ((fix.phase === "cancelled" || fix.phase === "failed") && fix.message ? `<div class="problem-note">${iconSvg("info")}<span>${escapeHtml(stateMessage(fix))}</span></div>` : ""),
+        actions: busy ? "" : `<button class="btn btn-primary" type="button" data-action="allow-tailscale">${iconSvg("shield")}<span>${escapeHtml(t("mobile.problem.allowPhone"))}</span></button>`,
       }));
     } else {
       problemBox.classList.add("hidden");
@@ -525,7 +532,7 @@
   /* ---------- actions ---------- */
 
   async function allowPhones(btn, body) {
-    setButtonLoading(btn, true, "Asking Windows…");
+    setButtonLoading(btn, true, t("mobile.fix.askingWindows"));
     m.fixStartedHere = true;
     m.fixSucceeded = false;
     try {
@@ -539,7 +546,7 @@
   }
 
   async function installTailscale(btn) {
-    setButtonLoading(btn, true, "Starting…");
+    setButtonLoading(btn, true, t("common.starting"));
     try {
       const res = await apiFetch("/api/mobile/tailscale/install", { method: "POST" });
       if (m.ts) m.ts.install = res.install;
@@ -558,14 +565,15 @@
       popup = window.open("", "_blank");
       if (popup) {
         popup.opener = null;
-        popup.document.title = "Tailscale sign-in";
-        popup.document.body.style.cssText = "font: 17px -apple-system, 'Segoe UI', sans-serif; padding: 48px; color: #6e6e73;";
-        popup.document.body.textContent = "Opening the Tailscale sign-in page…";
+        popup.document.title = t("mobile.ts.signInTabTitle");
+        popup.document.documentElement.lang = I18n.locale;
+        popup.document.body.style.cssText = "font: 17px -apple-system, 'Segoe UI', 'Nirmala UI', sans-serif; padding: 48px; color: #6e6e73;";
+        popup.document.body.textContent = t("mobile.ts.openingSignIn");
       }
     } catch {
       // Some browsers don't allow writing to the new tab; it still navigates below.
     }
-    setButtonLoading(btn, true, "Opening…");
+    setButtonLoading(btn, true, t("common.opening"));
     m.tsMessage = "";
     try {
       const res = await apiFetch("/api/mobile/tailscale/connect", { method: "POST" });
@@ -575,12 +583,12 @@
         else window.open(res.auth_url, "_blank", "noopener");
       } else {
         popup?.close();
-        m.tsMessage = res.message || "";
-        if (res.state === "Running") showToast("Tailscale is on.");
+        m.tsMessage = res.message ? () => serverText(res.message_code, res.message) : "";
+        if (res.state === "Running") showToast(t("mobile.ts.isOn"));
       }
     } catch (err) {
       popup?.close();
-      m.tsMessage = err.message;
+      m.tsMessage = errorText(err);
     } finally {
       setButtonLoading(btn, false);
       refresh();
@@ -596,9 +604,9 @@
     if (copyBtn) {
       try {
         await copyToClipboard(copyBtn.dataset.copy);
-        showToast("Address copied");
+        showToast(t("mobile.addressCopied"));
       } catch {
-        showToast("Select the address and copy it.");
+        showToast(t("mobile.copyManually"));
       }
       return;
     }
@@ -709,6 +717,7 @@
   }
 
   mobileBtn.addEventListener("click", openMobileSheet);
+  window.openMobileSheet = openMobileSheet; // also opened from Settings > Watch on Phone
   el("closeMobileBtn").addEventListener("click", closeMobileSheet);
   sheetCloseHandlers.mobileSheet = closeMobileSheet;
   enableSheetDrag("mobileSheet");

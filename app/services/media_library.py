@@ -7,6 +7,7 @@ from telethon import errors
 from telethon.tl import types
 
 from app.config import Settings
+from app.errors import AppError
 from app.models import ChatListResponse, ChatSummary, ChatType, MediaItem, MediaLibraryResponse
 from app.services.cache import CachedMediaRecord, MediaMetadataCache, ThumbnailCache
 from app.services.media_inspector import InspectedVideo, inspect_video_message
@@ -15,13 +16,11 @@ from app.services.telegram_client import TelegramAuthError, TelegramSessionManag
 logger = logging.getLogger(__name__)
 
 
-class MediaNotFoundError(Exception):
+class MediaNotFoundError(AppError):
     """Raised when a chat or message media cannot be found or is not a video."""
 
-    def __init__(self, message: str, status_code: int = 404) -> None:
-        super().__init__(message)
-        self.message = message
-        self.status_code = status_code
+    def __init__(self, message: str, status_code: int = 404, code: str | None = None, params: dict | None = None) -> None:
+        super().__init__(message, status_code=status_code, code=code, params=params)
 
 
 class MediaLibraryService:
