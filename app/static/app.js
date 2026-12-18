@@ -2319,6 +2319,92 @@ for (const id of LANGUAGE_LISTS) {
   });
 }
 
+/* Light and dark. index.html's TeleFlixTheme applies the choice before the page draws; the switch in
+   the top bar (on = dark) and Settings > Appearance change it. Kept on this device only. */
+const APPEARANCES = [
+  { value: "auto", name: "appearance.automatic", sub: "appearance.automaticSub" },
+  { value: "light", name: "appearance.light" },
+  { value: "dark", name: "appearance.dark" },
+];
+
+function renderAppearanceList() {
+  const list = el("appearanceList");
+  const chosen = TeleFlixTheme.choice();
+  list.innerHTML = "";
+  for (const look of APPEARANCES) {
+    const on = look.value === chosen;
+    const option = document.createElement("button");
+    option.type = "button";
+    option.className = `language-option${on ? " selected" : ""}`;
+    option.setAttribute("role", "radio");
+    option.setAttribute("aria-checked", String(on));
+    option.tabIndex = on ? 0 : -1;
+    option.dataset.value = look.value;
+    const text = document.createElement("span");
+    text.className = "language-text";
+    const name = document.createElement("span");
+    name.className = "language-name";
+    name.textContent = t(look.name);
+    text.appendChild(name);
+    if (look.sub) {
+      const sub = document.createElement("span");
+      sub.className = "language-sub";
+      sub.textContent = t(look.sub);
+      text.appendChild(sub);
+    }
+    const check = document.createElement("span");
+    check.className = "language-check";
+    check.setAttribute("aria-hidden", "true");
+    check.innerHTML = iconSvg("check");
+    option.append(text, check);
+    list.appendChild(option);
+  }
+}
+
+// The two looks cross-fade where the browser can, except with Reduce Motion.
+function chooseAppearance(value) {
+  if (value === TeleFlixTheme.choice()) return;
+  const change = () => TeleFlixTheme.set(value);
+  if (document.startViewTransition && !reducedMotionQuery.matches) document.startViewTransition(change);
+  else change();
+}
+
+function syncAppearanceControls(theme) {
+  el("themeSwitch").setAttribute("aria-checked", String(theme === "dark"));
+  if (state.settingsPane === "appearance") {
+    const focused = el("appearanceList").contains(document.activeElement);
+    renderAppearanceList();
+    if (focused) el("appearanceList").querySelector('[aria-checked="true"]')?.focus();
+  }
+}
+
+el("themeSwitch").addEventListener("click", () => {
+  chooseAppearance(TeleFlixTheme.current() === "dark" ? "light" : "dark");
+});
+
+el("appearanceList").addEventListener("click", (e) => {
+  const option = e.target.closest(".language-option");
+  if (option) chooseAppearance(option.dataset.value);
+});
+
+// Radio group keyboard pattern (WAI-ARIA), as for languages.
+el("appearanceList").addEventListener("keydown", (e) => {
+  const keys = ["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft", "Home", "End"];
+  if (!keys.includes(e.key)) return;
+  e.preventDefault();
+  const values = APPEARANCES.map((look) => look.value);
+  const idx = values.indexOf(TeleFlixTheme.choice());
+  let next = idx;
+  if (e.key === "Home") next = 0;
+  else if (e.key === "End") next = values.length - 1;
+  else if (e.key === "ArrowDown" || e.key === "ArrowRight") next = (idx + 1) % values.length;
+  else next = (idx - 1 + values.length) % values.length;
+  chooseAppearance(values[next]);
+});
+
+TeleFlixTheme.onChange(syncAppearanceControls);
+syncAppearanceControls(TeleFlixTheme.current());
+
 document.addEventListener("click", (e) => {
   if (!e.target.closest("[data-open-language]")) return;
   renderLanguageList(el("sheetLanguageList"));
@@ -2333,6 +2419,7 @@ el("languageSheet").addEventListener("click", (e) => {
 // Redraw what the page drew itself; I18n.apply has already redone the fixed texts.
 window.addEventListener("teleflix:languagechange", () => {
   renderLanguageLists();
+  if (state.settingsPane === "appearance") renderAppearanceList();
   updateLanguageSwitch();
   updatePasswordToggle();
   if (state.authStep === "code") renderCodeSentText(state.auth?.phone);
@@ -2354,7 +2441,7 @@ window.addEventListener("teleflix:languagechange", () => {
 
 /* ---------- Settings page ---------- */
 
-const SETTINGS_PANES = ["language", "channels", "movie-info", "find-movie", "phone", "account"];
+const SETTINGS_PANES = ["language", "appearance", "channels", "movie-info", "find-movie", "phone", "account"];
 const wideScreen = window.matchMedia("(min-width: 761px)");
 
 // Addresses: #/settings and #/settings/<pane>; #/browse/<collection> for a Home row in full
@@ -2461,6 +2548,9 @@ function enterSettingsPane(pane) {
   switch (pane) {
     case "language":
       renderLanguageList(el("settingsLanguageList"));
+      break;
+    case "appearance":
+      renderAppearanceList();
       break;
     case "channels":
       loadChannelsPane();

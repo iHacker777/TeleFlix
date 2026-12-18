@@ -45,6 +45,14 @@
   "language.allDevices": "നിങ്ങളുടെ ഫോൺ ഉൾപ്പെടെ, TeleFlix കാണുന്ന എല്ലാ ഉപകരണങ്ങളിലും ഈ ഭാഷ ഉപയോഗിക്കും. സിനിമകളുടെ പേരുകളും വിവരണങ്ങളും മാറില്ല.",
   "language.changed": "ഭാഷ മലയാളത്തിലേക്ക് മാറ്റി.",
 
+  "appearance.darkMode": "ഡാർക്ക് മോഡ്",
+  "appearance.paneIntro": "ഈ ഉപകരണത്തിൽ TeleFlix എങ്ങനെ കാണണമെന്ന് തിരഞ്ഞെടുക്കുക.",
+  "appearance.automatic": "ഓട്ടോമാറ്റിക്",
+  "appearance.automaticSub": "ഈ ഉപകരണത്തിലെ ലൈറ്റ് അല്ലെങ്കിൽ ഡാർക്ക് ക്രമീകരണം പിന്തുടരുന്നു",
+  "appearance.light": "ലൈറ്റ്",
+  "appearance.dark": "ഡാർക്ക്",
+  "appearance.hint": "ഈ ഉപകരണത്തിൽ മാത്രമേ സേവ് ചെയ്യൂ. പേജിന്റെ മുകളിലുള്ള സ്വിച്ച് ഉപയോഗിച്ചും ഇത് മാറ്റാം.",
+
   "auth.progress": "സജ്ജീകരണ പുരോഗതി",
   "auth.step.language": "ഭാഷ",
   "auth.step.keys": "Telegram കീകൾ",
@@ -224,6 +232,7 @@
   "settings.title": "ക്രമീകരണം",
   "settings.backToLibrary": "ലൈബ്രറി",
   "settings.nav.language": "ഭാഷ",
+  "settings.nav.appearance": "രൂപഭാവം",
   "settings.nav.channels": "ചാനലുകൾ",
   "settings.nav.movieInfo": "സിനിമ വിവരങ്ങളും റേറ്റിംഗുകളും",
   "settings.nav.findMovie": "സിനിമ കണ്ടെത്തുക",

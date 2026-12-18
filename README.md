@@ -31,7 +31,8 @@ Built with Python 3.12+, Telethon, FastAPI, Uvicorn, FFmpeg and Pydantic.
 - **External players.** Open videos in VLC (macOS, Windows, iOS, Android) or MX Player (Android), copy the stream link, or download an `.m3u` playlist file.
 - **One-time sign-in.** Sign in to Telegram once with your API ID, API hash, phone number, login code and, if enabled, your Two-Step Verification password. The session is stored locally in `data/sessions/`. Sources can be added or removed at any time under **Settings > Channels**, and the local SQLite library (`data/hub.db`) updates automatically.
 - **English, Malayalam and Hindi.** TeleFlix asks for a language the first time it opens, and the language can be changed at any time under **Settings > Language**. The choice applies on every device that opens TeleFlix, including phones. Dates, numbers, file sizes and durations follow the language. Movie titles and descriptions from TMDB are shown as TMDB provides them.
-- **Settings page.** Language, channels, movie information and ratings keys, Find Movie, phone access and the Telegram account are all in one place, at `#/settings` in the address bar. On a phone, Settings opens as a list with one page per section.
+- **Light and dark.** TeleFlix follows the device's light or dark setting until you flip the **Dark Mode** switch at the top right, which keeps your choice on that device. **Settings > Appearance** switches back to following the device.
+- **Settings page.** Language, appearance, channels, movie information and ratings keys, Find Movie, phone access and the Telegram account are all in one place, at `#/settings` in the address bar. On a phone, Settings opens as a list with one page per section.
 
 ---
 
@@ -226,6 +227,7 @@ Click **Settings** (the gear at the top right) or choose **Settings** from the a
 | Section | What it does |
 | --- | --- |
 | **Language** | Switches TeleFlix between English, Malayalam and Hindi straight away, on every device. |
+| **Appearance** | **Automatic** (follows the device's light or dark setting), **Light** or **Dark**. The **Dark Mode** switch at the top right of every page does the same. Saved separately on each device. |
 | **Channels** | Adds or removes the channels, groups and chats TeleFlix shows. **Save & Update Library** applies the change; **Scan Older Messages** looks further back in the selected channels. |
 | **Movie Info & Ratings** | The optional TMDB and OMDb keys (see [First-Time Setup](#first-time-setup)), and whether posters, video frames and ratings are on. |
 | **Find Movie** | The Telegram bot or group that **Find Movie** searches, and the channel it saves movies to. |
