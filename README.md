@@ -58,14 +58,14 @@ Built with Python 3.12+, Telethon, FastAPI, Uvicorn, FFmpeg and Pydantic.
    - **A password prompt** (`Password:`). Type your Mac login password and press **Return**. Terminal does not show the password as you type.
    - **A prompt to continue** (`Press RETURN/ENTER to continue`). Press **Return**.
 
-Setup reports its progress in seven steps. On a new Mac it can take 15–30 minutes, most of it spent downloading; later runs take a minute or two. When it reports **TeleFlix is installed and running!**, TeleFlix opens and guides you through connecting your Telegram account (see [First-Time Setup](#first-time-setup)). You can then close Terminal.
+Setup reports its progress in seven steps. On a new Mac it can take 15–30 minutes, most of it spent downloading; later runs take a minute or two. When it reports **✅ TeleFlix is installed and running!**, TeleFlix opens and guides you through connecting your Telegram account (see [First-Time Setup](#first-time-setup)). You can then close Terminal.
 
 **What setup does**
 
 - Installs Apple's Command Line Tools, [Homebrew](https://brew.sh), Python 3.13 and FFmpeg (used for MKV playback and previews), skipping anything that is already installed.
 - Downloads TeleFlix to `~/TeleFlix`, the TeleFlix folder in your home folder.
 - Builds `TeleFlix.app`, copies it to the Applications folder, and opens it.
-- If a step fails, stops with the message **TeleFlix setup didn't finish**. See [Troubleshooting](#troubleshooting), then run the command again.
+- If a step fails, stops with the message **❌ TeleFlix setup didn't finish**. See [Troubleshooting](#troubleshooting), then run the command again.
 
 The installer is [`install.sh`](install.sh) in this repository; you can review it before running the command.
 
